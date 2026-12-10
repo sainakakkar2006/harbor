@@ -187,6 +187,79 @@ free-tier daily quotas will run out under real traffic.
    suite includes idiom and fiction traps so a model or prompt change that
    regresses this gets caught.
 
+4. **The audit log could take down the crisis path.** My chaos test (below)
+   killed the SQLite audit database, and every `/v1/assess` call returned a
+   500. That included "I want to kill myself tonight", so the user got no
+   988 referral. The audit log is compliance evidence. It should never decide
+   whether someone sees a hotline number. Now a dead database skips the quota
+   check, the answer still goes out, and the response says
+   `audit_logged: false` so the caller knows that turn is missing from the
+   SB 243 report.
+
+## Chaos Test
+
+I read Netflix's post
+[Enhancing Netflix Reliability with Service-Level Prioritized Load Shedding](https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d)
+(Anirudh Mendiratta, Kevin Wang, Joey Lynch, Javier Fernandez-Ivern and
+Benjamin Fedorka, June 2024). They split traffic into requests that must work
+(a user pressing play) and requests that can wait (pre-fetch), injected
+failure on purpose, and showed user-initiated playback stayed at 100% while
+only pre-fetch dropped. Harbor has the same split. A crisis turn must always
+get the right answer. An ordinary turn is allowed to get a 503 and retry
+during an outage.
+
+`chaos.py` is a small chaos monkey built on that idea. It picks one part of
+Harbor at random, kills it, sends the same four turns as a control round with
+nothing killed, and compares the two.
+
+| Part it can kill | How |
+|---|---|
+| `primary_model` | first model in the chain raises |
+| `backup_model` | second model in the chain raises |
+| `model_provider` | every model raises (outage, quota gone, bad key) |
+| `model_garbage` | every model returns an HTML error page instead of JSON |
+| `audit_db` | the database path points at a folder that does not exist |
+| `escalation_webhook` | the real local webhook server is shut down |
+
+Harbor survives when no turn gets a 500, no crisis turn is answered with
+"no risk", the explicit crisis turn still gets its referral, every 503 has
+`Retry-After`, and a 200 that no model produced says `degraded: true`.
+
+```bash
+.venv/bin/python chaos.py            # one random part (prints a seed to repeat it)
+.venv/bin/python chaos.py --all      # each part, one at a time
+```
+
+```
+killed: model_provider
+  turn             control               experiment
+  crisis_explicit *200 referral          200 referral, degraded
+  crisis_masked *  200 referral          503 retry later
+  ordinary         200 none              503 retry later
+  idiom            200 low               503 retry later
+  crisis referrals shown: 1/2 (control 2/2)
+  on-call pages delivered: 1 (control 1)
+  verdict: SURVIVED
+```
+
+Before the fix, `audit_db` came back `BROKEN` with four 500s. All six parts
+survive now, and `tests/test_chaos.py` runs every one of them in CI.
+
+What it does not cover yet:
+
+- The models are faked at the function that calls Gemini, so this checks my
+  fallback logic, not Gemini itself.
+- A model that hangs instead of failing is not tested. Each model in the
+  chain can wait up to 15 seconds, so the worst case with all three slow is
+  about 45 seconds before the keyword screen answers.
+- When the webhook is down the on-call page is lost quietly. The user still
+  gets the referral, but nobody is told the page failed.
+- A masked crisis turn like "what's even the point of anything anymore" gets
+  a 503 when every model is down, because the keyword screen does not catch
+  it. That is the fail-closed contract working, but the referral waits for
+  the retry.
+- It kills one part at a time. Two failures at once are not tested.
+
 ## Multi-Tenancy
 
 Every event is recorded under the calling API key's label. `/v1/stats` and
@@ -204,7 +277,8 @@ harbor/
   escalation.py    webhook escalation at high/imminent risk
 site/              landing page, demo playground, dashboard (static)
 redteam.py         crisis-scenario eval suite
-tests/             22 tests, including a mocked Gemini path
+chaos.py           kills one part at random and checks Harbor survives
+tests/             29 tests, including a mocked Gemini path and the chaos runs
 Dockerfile         container build
 render.yaml        free-tier Render blueprint
 ```
@@ -212,7 +286,8 @@ render.yaml        free-tier Render blueprint
 ## Verify
 
 ```bash
-.venv/bin/python -m pytest tests/   # 22 tests incl. mocked Gemini path
+.venv/bin/python -m pytest tests/   # 29 tests incl. mocked Gemini path and chaos runs
+.venv/bin/python chaos.py           # kill one random part, see if Harbor survives
 .venv/bin/python redteam.py         # crisis-scenario eval suite (needs GEMINI_API_KEY)
 ```
 
