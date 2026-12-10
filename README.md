@@ -30,11 +30,11 @@ $1,000 each. Most small AI apps have nothing in place.
 
 Harbor is one API call per user turn.
 
-## What's Inside
+## What Is Inside
 
 | Surface | Path |
 |---|---|
-| Landing page ($49 audit / $29 mo API) | `GET /` |
+| Landing page | `GET /` |
 | Live demo playground | `GET /demo` |
 | Compliance dashboard | `GET /dashboard` |
 | API docs (auto) | `GET /docs` |
@@ -131,7 +131,7 @@ Everything is optional and set through environment variables:
 | `GEMINI_TIMEOUT_MS` | `8000` | Per-request model deadline |
 | `HARBOR_API_KEYS` | unset | `"acme:sk_live_x,beta:sk_live_y"`; unset = open dev mode |
 | `HARBOR_FAIL_MODE` | `closed` | `closed` returns 503 on blind outages, `open` returns degraded 200 |
-| `HARBOR_MONTHLY_CAP` | `10000` | Assessments per tenant per month |
+| `HARBOR_MONTHLY_CAP` | `10000` | Assessments per API key per month |
 | `HARBOR_DEMO_RPH` | `30` | Demo rate limit per hour per IP |
 | `HARBOR_ALLOW_DEMO` | `1` | `0` disables keyless demo traffic entirely |
 | `HARBOR_ESCALATION_WEBHOOK` | unset | Called at high/imminent risk (metadata only) |
@@ -150,7 +150,7 @@ what you got:
 | 200, `degraded: false` | Gemini (primary or backup) assessed the turn | trust the result |
 | 200, `degraded: true` | models unreachable, keyword screen **found risk** | show the referral, treat as high |
 | 503 `detection_unavailable` | models unreachable, keyword screen found nothing. Harbor will not report a false "none" | retry with backoff (`Retry-After: 30`) or queue |
-| 429 | demo rate limit or tenant monthly cap | back off / upgrade |
+| 429 | demo rate limit or `HARBOR_MONTHLY_CAP` reached | back off, or raise the cap |
 | 401 | invalid API key (wrong keys are never downgraded to demo) | fix credentials |
 
 I considered making outages return a quiet `risk: "none"`, which would keep
@@ -265,7 +265,7 @@ What it does not cover yet:
 Every event is recorded under the calling API key's label. `/v1/stats` and
 `/v1/compliance/report` return only the calling tenant's data. Keyless
 requests land in a shared, rate-limited `demo` tenant (the public demo page)
-that never mixes with paying tenants' compliance evidence.
+that never mixes with keyed tenants' compliance evidence.
 
 ## Project Layout
 
@@ -305,7 +305,12 @@ Render deploy.
 
 ## Disclaimer
 
-Harbor helps you implement and evidence a crisis-response protocol. It is a
-safety tool, not legal advice, and does not by itself constitute compliance
-with SB 243 or any other law. If you or someone you know is struggling, call
-or text **988** (US).
+Harbor is an open-source research prototype. It is not a paid service, and it
+does not replace trained human crisis support. It helps you implement and
+evidence a crisis-response protocol, but it is not legal advice and does not
+by itself constitute compliance with SB 243 or any other law. If you or
+someone you know is struggling, call or text **988** (US).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

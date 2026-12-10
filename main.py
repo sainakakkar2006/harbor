@@ -142,7 +142,7 @@ def assess(
     used = None
     if label not in ("demo", "dev"):
         # The audit database also does metering. If it is down, serve the turn
-        # anyway: a missed quota check costs us money, a missed crisis costs more.
+        # anyway: a missed quota check costs extra model calls, a missed crisis costs more.
         try:
             used = store.monthly_count(label)
         except Exception:
@@ -153,7 +153,7 @@ def assess(
         raise HTTPException(
             status_code=429,
             detail={"error": "monthly_quota_exceeded", "cap": MONTHLY_CAP,
-                    "hint": "Contact us to raise your plan's cap."},
+                    "hint": "Raise HARBOR_MONTHLY_CAP to allow more."},
         )
 
     t0 = time.time()
