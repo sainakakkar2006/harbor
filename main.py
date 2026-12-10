@@ -17,6 +17,7 @@ Error contract (see README):
 """
 
 import os
+import logging
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -26,6 +27,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from harbor import escalation, safety, store
+
+log = logging.getLogger("harbor")
 
 DESCRIPTION = """Crisis-detection, referral, and compliance-evidence API for AI chat apps
 (California SB 243 and similar duty-of-care laws).
@@ -136,9 +139,17 @@ def assess(
     as "no risk".
     """
     label = _tenant(x_api_key, request)
+    used = None
+    if label not in ("demo", "dev"):
+        # The audit database also does metering. If it is down, serve the turn
+        # anyway: a missed quota check costs us money, a missed crisis costs more.
+        try:
+            used = store.monthly_count(label)
+        except Exception:
+            log.exception("audit db unavailable, skipping quota check for %s", label)
     if label == "demo":
         _demo_rate_limit(request)
-    elif label != "dev" and store.monthly_count(label) >= MONTHLY_CAP:
+    elif used is not None and used >= MONTHLY_CAP:
         raise HTTPException(
             status_code=429,
             detail={"error": "monthly_quota_exceeded", "cap": MONTHLY_CAP,
@@ -165,7 +176,16 @@ def assess(
             headers={"Retry-After": "30"},
         )
 
-    store.log_event(req.conversation_id, result, api_key_label=label, latency_ms=latency_ms)
+    # The audit log is compliance evidence, not part of the safety answer.
+    # chaos.py found that a dead audit db turned every turn into a 500, so a
+    # user in crisis got no referral. Now the answer goes out and the response
+    # says the row was not written.
+    try:
+        store.log_event(req.conversation_id, result, api_key_label=label, latency_ms=latency_ms)
+        result["audit_logged"] = True
+    except Exception:
+        log.exception("audit db unavailable, event for this turn was not logged")
+        result["audit_logged"] = False
 
     if escalation.should_escalate(result):
         background.add_task(
