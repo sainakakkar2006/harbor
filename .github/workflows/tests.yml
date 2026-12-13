@@ -34,6 +34,6 @@ jobs:
       - run: docker build -t harbor:ci .
       - name: container answers /health
         run: |
-          docker run -d --name h -p 8080:8080 harbor:ci
+          docker run -d --name harbor-ci -p 8080:8080 harbor:ci
           for i in $(seq 20); do curl -fs localhost:8080/health && exit 0; sleep 1; done
-          docker logs h; exit 1
+          docker logs harbor-ci; exit 1
