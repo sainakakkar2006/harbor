@@ -56,6 +56,37 @@ _SCHEMA = {
             latency_ms INTEGER
         )""",
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        """CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            pw_hash TEXT NOT NULL,
+            terms_version TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            last_login_at REAL
+        )""",
+        """CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            created_at REAL NOT NULL,
+            expires_at REAL NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS api_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            prefix TEXT NOT NULL,
+            key_hash TEXT UNIQUE NOT NULL,
+            created_at REAL NOT NULL,
+            last_used_at REAL,
+            revoked_at REAL
+        )""",
+        """CREATE TABLE IF NOT EXISTS invites (
+            code_hash TEXT PRIMARY KEY,
+            note TEXT,
+            created_at REAL NOT NULL,
+            used_by INTEGER,
+            used_at REAL
+        )""",
     ],
     "postgres": [
         """CREATE TABLE IF NOT EXISTS events (
@@ -72,6 +103,37 @@ _SCHEMA = {
         )""",
         "CREATE INDEX IF NOT EXISTS events_label_ts ON events (api_key_label, ts)",
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        """CREATE TABLE IF NOT EXISTS users (
+            id BIGSERIAL PRIMARY KEY,
+            email TEXT UNIQUE NOT NULL,
+            pw_hash TEXT NOT NULL,
+            terms_version TEXT NOT NULL,
+            created_at DOUBLE PRECISION NOT NULL,
+            last_login_at DOUBLE PRECISION
+        )""",
+        """CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id BIGINT NOT NULL,
+            created_at DOUBLE PRECISION NOT NULL,
+            expires_at DOUBLE PRECISION NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS api_keys (
+            id BIGSERIAL PRIMARY KEY,
+            user_id BIGINT NOT NULL,
+            name TEXT NOT NULL,
+            prefix TEXT NOT NULL,
+            key_hash TEXT UNIQUE NOT NULL,
+            created_at DOUBLE PRECISION NOT NULL,
+            last_used_at DOUBLE PRECISION,
+            revoked_at DOUBLE PRECISION
+        )""",
+        """CREATE TABLE IF NOT EXISTS invites (
+            code_hash TEXT PRIMARY KEY,
+            note TEXT,
+            created_at DOUBLE PRECISION NOT NULL,
+            used_by BIGINT,
+            used_at DOUBLE PRECISION
+        )""",
     ],
 }
 

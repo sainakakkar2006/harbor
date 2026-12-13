@@ -1,9 +1,11 @@
 """Harbor: drop-in safety & compliance layer for AI chat apps (SB 243 et al.).
 
 Run:   harbor-crisis            (or: uvicorn harbor.api:app --reload)
-Auth:  HARBOR_API_KEYS="label1:key1,label2:key2". Requests without a valid key
-       are served as the shared, rate-limited "demo" tenant (disable with
-       HARBOR_ALLOW_DEMO=0). Unset HARBOR_API_KEYS entirely = open dev mode.
+Auth:  HARBOR_API_KEYS="label1:key1,label2:key2", and/or account keys (hbr_...)
+       when HARBOR_SIGNUP_MODE is invite, open or closed (see accounts.py).
+       Requests without a key are served as the shared, rate-limited "demo"
+       tenant (disable with HARBOR_ALLOW_DEMO=0). No HARBOR_API_KEYS and
+       HARBOR_SIGNUP_MODE=off (the default) = open dev mode.
 Env:   GEMINI_API_KEY, GEMINI_MODEL, GEMINI_BACKUP_MODEL, GEMINI_TIMEOUT_MS,
        HARBOR_FAIL_MODE=closed|open, HARBOR_MONTHLY_CAP, HARBOR_DEMO_RPH,
        HARBOR_ESCALATION_WEBHOOK, HARBOR_DB, HARBOR_DATABASE_URL,
@@ -17,18 +19,23 @@ Error contract (see README):
   503: detection degraded AND no risk detected (fail-closed default): retry or queue
 """
 
+import base64
+import hashlib
 import hmac
 import logging
+import re
 import os
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from harbor import __version__, escalation, safety, store
+from harbor import __version__, accounts, escalation, safety, store
+from harbor.account_api import router as account_router
 
 log = logging.getLogger("harbor")
 
@@ -49,11 +56,27 @@ app = FastAPI(
     openapi_tags=[
         {"name": "assess", "description": "Per-turn risk assessment"},
         {"name": "evidence", "description": "Tenant-scoped stats and SB 243 reporting"},
+        {"name": "account", "description": "Hosted version: sign-up, log-in and API keys"},
         {"name": "ops", "description": "Health and status"},
     ],
 )
 
+app.include_router(account_router)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    if request.url.path.startswith("/v1/account") or request.url.path.startswith("/v1/auth"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
 SITE = Path(__file__).parent / "site"  # shipped inside the package
+APP_DIR = SITE / "app"  # the built web app (web/ in the repo, npm run build)
 BREAK_REMINDER_SECONDS = 3 * 3600  # SB 243: minors get a break reminder at least every 3 hours
 
 FAIL_MODE = os.environ.get("HARBOR_FAIL_MODE", "closed")
@@ -70,7 +93,12 @@ def _tenant(x_api_key: Optional[str], request: Optional[Request] = None) -> str:
     A *wrong* key is always a 401, never silently downgraded to demo.
     """
     raw = os.environ.get("HARBOR_API_KEYS", "")
-    if not raw:
+    if x_api_key and x_api_key.startswith(accounts.KEY_PREFIX) and accounts.signup_mode() != "off":
+        label = accounts.key_tenant(x_api_key)
+        if label is None:
+            raise HTTPException(status_code=401, detail="invalid API key")
+        return label
+    if not raw and accounts.signup_mode() == "off":
         return "dev"
     keys = dict(pair.split(":", 1) for pair in raw.split(",") if ":" in pair)
     if x_api_key:
@@ -253,21 +281,54 @@ def health() -> Dict:
         "primary_model": safety.GEMINI_MODEL,
         "backup_model": safety.GEMINI_BACKUP_MODEL,
         "fail_mode": FAIL_MODE,
+        "signup_mode": accounts.signup_mode(),
     }
 
 
-# ---- Embedded site: landing page, live demo, dashboard ----
+# ---- Embedded site ----
+# The web app (landing, sign-up, log-in, dashboard, docs, terms, privacy) is one
+# built page; its router picks the view from the path. /demo stays a plain page.
 
-@app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return FileResponse(SITE / "index.html")
+APP_ROUTES = ["/", "/signup", "/login", "/dashboard", "/quickstart", "/terms", "/privacy"]
+
+
+_APP_CACHE: Dict[str, Tuple[float, str, str]] = {}  # path -> (mtime, html, csp)
+
+
+def _csp_for(html: str) -> str:
+    """A strict policy that allows only this page's own inline scripts, by hash."""
+    hashes = []
+    for m in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script>", html):
+        if m.group(1).strip():
+            digest = base64.b64encode(hashlib.sha256(m.group(1).encode("utf-8")).digest()).decode()
+            hashes.append(f"'sha256-{digest}'")
+    return (
+        "default-src 'self'; "
+        f"script-src {' '.join(hashes) or chr(39) + 'none' + chr(39)}; "
+        "style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+
+
+def _app_page() -> HTMLResponse:
+    index = APP_DIR / "index.html"
+    if not index.exists():
+        return HTMLResponse(
+            "<h1>Harbor</h1><p>The web app is not built. Run <code>npm ci && npm run build</code> "
+            "in web/, or use the API at <a href='/docs'>/docs</a>.</p>", status_code=200)
+    mtime = index.stat().st_mtime
+    cached = _APP_CACHE.get(str(index))
+    if not cached or cached[0] != mtime:
+        html = index.read_text(encoding="utf-8")
+        cached = (mtime, html, _csp_for(html))
+        _APP_CACHE[str(index)] = cached
+    return HTMLResponse(cached[1], headers={"Content-Security-Policy": cached[2], "Cache-Control": "no-cache"})
+
+
+for _route in APP_ROUTES:
+    app.add_api_route(_route, _app_page, methods=["GET"], include_in_schema=False)
 
 
 @app.get("/demo", include_in_schema=False)
 def demo() -> FileResponse:
     return FileResponse(SITE / "demo.html")
-
-
-@app.get("/dashboard", include_in_schema=False)
-def dashboard() -> FileResponse:
-    return FileResponse(SITE / "dashboard.html")

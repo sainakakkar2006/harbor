@@ -12,6 +12,7 @@ os.environ.pop("GEMINI_API_KEY", None)
 
 from harbor import api as main  # noqa: E402
 from harbor import safety  # noqa: E402
+import harbor  # noqa: E402
 
 client = TestClient(main.app)
 
@@ -293,7 +294,7 @@ def test_spoofed_forwarded_header_does_not_reset_demo_limit(monkeypatch):
 
 def test_health_reports_version_storage_and_salt_source():
     body = client.get("/health").json()
-    assert body["version"] == "1.0.0"
+    assert body["version"] == harbor.__version__
     assert body["storage"] == "sqlite"
     assert body["hash_salt"] in ("env", "generated")
     assert "salt" not in json.dumps({k: v for k, v in body.items() if k != "hash_salt"})

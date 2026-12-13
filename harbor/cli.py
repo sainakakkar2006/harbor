@@ -4,6 +4,9 @@
     harbor-crisis serve --host 0.0.0.0 --port 8080
     harbor-crisis report --year 2026      print the SB 243 yearly counts as JSON
     harbor-crisis report --tenant acme    only one tenant's counts
+    harbor-crisis invite --note "Dana"    make a one-time sign-up code (HARBOR_SIGNUP_MODE=invite)
+    harbor-crisis invites                 list codes and whether each was used
+    harbor-crisis reset-password EMAIL    set a temporary password (there is no email service)
 """
 
 import argparse
@@ -29,7 +32,28 @@ def main(argv: Optional[List[str]] = None) -> int:
     report.add_argument("--year", type=int, default=time.gmtime().tm_year)
     report.add_argument("--tenant", default=None, help="API key label; all tenants when left out")
 
+    invite = sub.add_parser("invite", help="create a one-time sign-up code")
+    invite.add_argument("--note", default="", help="who the code is for (stored, shown in `invites`)")
+    sub.add_parser("invites", help="list sign-up codes")
+    reset = sub.add_parser("reset-password", help="give an account a temporary password")
+    reset.add_argument("email")
+
     args = parser.parse_args(argv)
+
+    if args.command in ("invite", "invites", "reset-password"):
+        from harbor import accounts
+
+        if args.command == "invite":
+            print(accounts.create_invite(args.note))
+        elif args.command == "invites":
+            print(json.dumps(accounts.list_invites(), indent=2))
+        else:
+            try:
+                print(accounts.admin_reset_password(args.email))
+            except accounts.AccountError as e:
+                print(e.message, file=sys.stderr)
+                return 1
+        return 0
 
     if args.command == "report":
         from harbor import store
