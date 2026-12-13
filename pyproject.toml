@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "harbor-crisis"
-version = "1.0.0"
+version = "1.1.0"
 description = "Crisis check and SB 243 evidence for AI chat apps"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -31,4 +31,4 @@ Source = "https://github.com/sainakakkar2006/harbor"
 packages = ["harbor"]
 
 [tool.setuptools.package-data]
-harbor = ["site/*.html"]
+harbor = ["site/*.html", "site/app/*.html"]

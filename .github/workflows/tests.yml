@@ -27,6 +27,19 @@ jobs:
       - run: python -m pytest tests/ -q
       - run: python redteam.py --keyword-only
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build
+
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -34,6 +47,7 @@ jobs:
       - run: docker build -t harbor:ci .
       - name: container answers /health
         run: |
-          docker run -d --name harbor-ci -p 8080:8080 harbor:ci
-          for i in $(seq 20); do curl -fs localhost:8080/health && exit 0; sleep 1; done
-          docker logs harbor-ci; exit 1
+          docker run -d --name harbor-ci -p 8080:8080 -e HARBOR_SIGNUP_MODE=invite harbor:ci
+          for i in $(seq 20); do curl -fs localhost:8080/health && break; sleep 1; done
+          curl -fs localhost:8080/health | grep -q '"signup_mode":"invite"' || { docker logs harbor-ci; exit 1; }
+          curl -fs localhost:8080/signup | grep -q '<div id="root">' || { docker logs harbor-ci; exit 1; }

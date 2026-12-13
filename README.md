@@ -70,7 +70,7 @@ to sign up for.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install "harbor-crisis @ git+https://github.com/sainakakkar2006/harbor@v1.0.0"
+.venv/bin/pip install "harbor-crisis @ git+https://github.com/sainakakkar2006/harbor@v1.1.0"
 export GEMINI_API_KEY=...          # from aistudio.google.com; optional, see below
 .venv/bin/harbor-crisis            # http://127.0.0.1:8000
 ```
@@ -417,8 +417,52 @@ that never mixes with other tenants' compliance evidence. With
 | `HARBOR_DATABASE_URL` | unset | `postgresql://...`; uses Postgres instead of SQLite (`pip install "harbor-crisis[postgres]"`) |
 | `HARBOR_HASH_SALT` | generated | Salt for conversation hashes; without it a random one is created and kept in the database |
 | `HARBOR_TRUST_PROXY` | `0` | `1` uses `X-Forwarded-For` for the demo rate limit; only behind a proxy you run |
+| `HARBOR_SIGNUP_MODE` | `off` | `off` (self-hosted, no accounts), `invite`, `open` or `closed`; see Hosted mode |
+| `HARBOR_OPERATOR` | generic text | Who runs the server, shown on the terms and privacy pages |
+| `HARBOR_CONTACT_EMAIL` | unset | Contact address on the terms, privacy and log-in pages |
+| `HARBOR_COOKIE_SECURE` | `auto` | `auto` marks the session cookie Secure except on localhost; `1` or `0` to force |
 
 </details>
+
+## Hosted mode: sign-up, log-in and API keys
+
+Since 1.1.0 one Harbor server can also serve other teams, each with its own
+account. Set `HARBOR_SIGNUP_MODE` and the site at `/` becomes a small product:
+
+- `/signup` and `/login`: email and password. `invite` mode also asks for a
+  one-time code, made with `harbor-crisis invite --note "who it is for"`.
+- `/dashboard`: create and revoke API keys (`hbr_...`, shown once), checks and
+  referrals for the last 14 days, the monthly limit, the SB 243 report as a
+  JSON download, password change and account deletion.
+- `/quickstart`, `/terms` and `/privacy`. The terms and privacy pages fill in
+  `HARBOR_OPERATOR` and `HARBOR_CONTACT_EMAIL`, so they name whoever runs the
+  server.
+
+How it stores things:
+
+- Passwords as scrypt hashes, API keys and sessions as SHA-256 hashes. The raw
+  key is shown once and never stored. A test checks the database dump for it.
+- Each account is its own tenant (`acct:<id>`), so its counts never mix with
+  another account's. Deleting an account erases its keys, sessions and every
+  audit row it produced.
+- The session cookie is HttpOnly and SameSite=Strict, and requests that change
+  something must come from the same site.
+- Five failed log-ins for one email lock it for 15 minutes.
+
+What it does not have yet: email verification and password reset by email
+(there is no mail service; the operator runs `harbor-crisis reset-password
+EMAIL` and hands over a temporary password), billing (there is no paid plan),
+and per-key rate limits beyond the monthly cap.
+
+The web app is React with Meta's [Astryx](https://github.com/meta/astryx)
+design system, in `web/`. `npm run build` writes one HTML file into
+`harbor/site/app/`, which is committed so `pip install` needs no Node. The
+server sends it with a Content-Security-Policy that allows only its own
+inline script, by hash.
+
+```bash
+cd web && npm ci && npm run dev    # app on :5173, API calls go to a Harbor on :8000
+```
 
 ## Project layout
 
@@ -428,14 +472,18 @@ harbor/
   safety.py        risk assessment (Gemini structured output + keyword fallback)
   store.py         audit log on SQLite or Postgres, stats, SB 243 report
   escalation.py    webhook escalation at high/imminent risk
-  cli.py           the harbor-crisis command
-  site/            landing page, demo playground, dashboard (static)
+  accounts.py      hosted mode: users, sessions, API keys, invites
+  account_api.py   /v1/auth/* and /v1/account/* routes
+  cli.py           the harbor-crisis command (serve, report, invite, reset-password)
+  site/demo.html   demo playground
+  site/app/        built web app (landing, sign-up, dashboard, docs, terms)
+web/               source of the web app (React + Astryx)
 main.py            two-line shim so `uvicorn main:app` still works
 examples/          Python and Node clients
 docs/images/       the diagrams in this README
 redteam.py         crisis-scenario eval, cases in redteam_cases.json
 chaos.py           kills one part at random and checks Harbor survives
-tests/             58 tests (64 with Postgres), incl. mocked Gemini, webhook checks, chaos runs
+tests/             82 tests (112 with Postgres), incl. accounts, mocked Gemini, webhook checks, chaos runs
 Dockerfile         container build, non-root, audit log on /data
 render.yaml        free-tier Render blueprint
 CHANGELOG.md       what changed in each release
@@ -445,7 +493,7 @@ CHANGELOG.md       what changed in each release
 
 ```bash
 pip install -e ".[dev]"
-.venv/bin/python -m pytest tests/   # 58 tests; set HARBOR_TEST_DATABASE_URL to also run the Postgres ones
+.venv/bin/python -m pytest tests/   # 82 tests; set HARBOR_TEST_DATABASE_URL to also run the Postgres ones
 .venv/bin/python chaos.py           # kill one random part, see if Harbor survives
 .venv/bin/python redteam.py         # uses Gemini if GEMINI_API_KEY is set, else the keyword screen
 .venv/bin/python redteam.py --set holdout --keyword-only
@@ -460,6 +508,12 @@ gcloud run deploy harbor --source . --region us-central1 --allow-unauthenticated
 
 Cloud Run's disk does not survive a restart, so give it a Postgres database
 (Cloud SQL, Neon or Supabase all work) through `HARBOR_DATABASE_URL`.
+
+For hosted mode, add `HARBOR_SIGNUP_MODE=invite`, `HARBOR_OPERATOR`,
+`HARBOR_CONTACT_EMAIL` and `HARBOR_COOKIE_SECURE=1`, then make invite codes
+with `harbor-crisis invite` against the same database. If you send real
+users' messages to Gemini, use a paid Gemini API key; on the free tier Google
+may use the content to improve its products.
 
 There is also a `render.yaml` for a free-tier Render deploy.
 

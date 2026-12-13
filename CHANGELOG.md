@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.1.0 (2026-12-13)
+
+Hosted mode: one Harbor server can now give other teams their own accounts.
+Off by default, so self-hosted servers behave as in 1.0.
+
+### Added
+- Sign-up, log-in and log-out with email and password (`HARBOR_SIGNUP_MODE`
+  = `invite`, `open` or `closed`). Invite codes are one-time and made with
+  `harbor-crisis invite`.
+- Per-account API keys (`hbr_...`), shown once, stored as hashes, revocable,
+  at most five active per account. Each account is its own tenant.
+- Account dashboard: checks and referrals for 14 days, monthly use, the SB 243
+  report as JSON, password change (logs out every session) and account
+  deletion (erases keys, sessions and the account's audit rows).
+- Web app built with React and Meta's Astryx design system: landing page,
+  sign-up, log-in, dashboard, quickstart, terms and privacy pages. The terms
+  and privacy pages name the operator from `HARBOR_OPERATOR` and
+  `HARBOR_CONTACT_EMAIL`.
+- `harbor-crisis invite`, `invites` and `reset-password EMAIL`.
+- 24 account tests, run on SQLite and Postgres. CI also builds the web app.
+
+### Security
+- Session cookie is HttpOnly and SameSite=Strict, and Secure off localhost.
+  State-changing account requests must come from the same origin.
+- Five failed log-ins lock an email for 15 minutes; unknown emails take the
+  same time as wrong passwords.
+- The app page is served with a Content-Security-Policy that allows only its
+  own inline script by hash. All responses get nosniff, frame denial and a
+  referrer policy; account responses are `no-store`.
+- With sign-ups on, a server without `HARBOR_API_KEYS` no longer falls back to
+  open dev mode; keyless requests are the rate-limited demo tenant.
+
+### Changed
+- The old static landing page and key-based dashboard are replaced by the web
+  app. `/demo` stays as it was.
+
 ## 1.0.0 (2026-12-12)
 
 First release meant to be installed and run by other people. Each team runs
