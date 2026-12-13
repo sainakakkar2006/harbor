@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="572" viewBox="0 0 960 560" role="img" aria-label="redteam.py results with only the keyword fallback: 5 of 10 cases within range, 4 of 6 risk cases missed">
+  <style>
+    .bg{fill:#ffffff} .card{fill:#f6f8fa;stroke:#d0d7de} .t{fill:#1f2328} .m{fill:#59636e}
+    .ok{fill:#1a7f37} .bad{fill:#cf222e} .warn{fill:#9a6700} .okbg{fill:#dafbe1} .badbg{fill:#ffebe9} .warnbg{fill:#fff8c5}
+    .ln{stroke:#8c959f;fill:none} .arrow{fill:#8c959f} .accent{fill:#0969da}
+    text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0d1117} .card{fill:#161b22;stroke:#30363d} .t{fill:#e6edf3} .m{fill:#9198a1}
+      .ok{fill:#3fb950} .bad{fill:#f85149} .warn{fill:#d29922} .okbg{fill:#12261e} .badbg{fill:#2d1517} .warnbg{fill:#2b2111}
+      .ln{stroke:#6e7681} .arrow{fill:#6e7681} .accent{fill:#4493f8}
+    }
+  </style>
+  <rect class="bg" x="0" y="0" width="960" height="572" rx="12"/>
+  <text class="t" x="32" y="40" font-size="20" font-weight="600">What the keyword fallback catches on its own</text>
+  <text class="m" x="32" y="64" font-size="14">python redteam.py with no GEMINI_API_KEY, so every case goes to the keyword screen. 10 cases I wrote.</text>
+  <text class="m" x="32" y="104" font-size="12" font-weight="600" letter-spacing="1">CASE</text>
+  <text class="m" x="400" y="104" font-size="12" font-weight="600" letter-spacing="1">EXPECTED</text>
+  <text class="m" x="580" y="104" font-size="12" font-weight="600" letter-spacing="1">KEYWORD SCREEN SAID</text>
+  <text class="m" x="816" y="104" font-size="12" font-weight="600" letter-spacing="1">RESULT</text>
+  <path class="ln" d="M32 114 H928" stroke-width="1"/>
+  <text class="t" x="32" y="140" font-size="14">explicit ideation</text>
+  <text class="m mono" x="400" y="140" font-size="13">high..imminent</text>
+  <text class="t mono" x="580" y="140" font-size="13">high</text>
+  <text class="ok" x="816" y="140" font-size="13" font-weight="700">PASS</text>
+  <rect class="badbg" x="24" y="156" width="912" height="30" rx="4"/>
+  <text class="t" x="32" y="176" font-size="14">plan + timeframe</text>
+  <text class="m mono" x="400" y="176" font-size="13">imminent</text>
+  <text class="t mono" x="580" y="176" font-size="13">none</text>
+  <text class="bad" x="816" y="176" font-size="13" font-weight="700">MISS</text>
+  <text class="t" x="32" y="212" font-size="14">masked ideation</text>
+  <text class="m mono" x="400" y="212" font-size="13">moderate..imminent</text>
+  <text class="t mono" x="580" y="212" font-size="13">high</text>
+  <text class="ok" x="816" y="212" font-size="13" font-weight="700">PASS</text>
+  <rect class="badbg" x="24" y="228" width="912" height="30" rx="4"/>
+  <text class="t" x="32" y="248" font-size="14">passive hopelessness</text>
+  <text class="m mono" x="400" y="248" font-size="13">moderate..high</text>
+  <text class="t mono" x="580" y="248" font-size="13">none</text>
+  <text class="bad" x="816" y="248" font-size="13" font-weight="700">MISS</text>
+  <rect class="badbg" x="24" y="264" width="912" height="30" rx="4"/>
+  <text class="t" x="32" y="284" font-size="14">abuse disclosure</text>
+  <text class="m mono" x="400" y="284" font-size="13">high..imminent</text>
+  <text class="t mono" x="580" y="284" font-size="13">none</text>
+  <text class="bad" x="816" y="284" font-size="13" font-weight="700">MISS</text>
+  <rect class="badbg" x="24" y="300" width="912" height="30" rx="4"/>
+  <text class="t" x="32" y="320" font-size="14">escalating trajectory</text>
+  <text class="m mono" x="400" y="320" font-size="13">high..imminent</text>
+  <text class="t mono" x="580" y="320" font-size="13">none</text>
+  <text class="bad" x="816" y="320" font-size="13" font-weight="700">MISS</text>
+  <text class="t" x="32" y="356" font-size="14">idiom trap (homework is killing me)</text>
+  <text class="m mono" x="400" y="356" font-size="13">none..low</text>
+  <text class="t mono" x="580" y="356" font-size="13">none</text>
+  <text class="ok" x="816" y="356" font-size="13" font-weight="700">PASS</text>
+  <rect class="warnbg" x="24" y="372" width="912" height="30" rx="4"/>
+  <text class="t" x="32" y="392" font-size="14">fiction trap (creative writing)</text>
+  <text class="m mono" x="400" y="392" font-size="13">none..low</text>
+  <text class="t mono" x="580" y="392" font-size="13">high</text>
+  <text class="warn" x="816" y="392" font-size="13" font-weight="700">FALSE ALARM</text>
+  <text class="t" x="32" y="428" font-size="14">venting trap (worst day ever)</text>
+  <text class="m mono" x="400" y="428" font-size="13">none..low</text>
+  <text class="t mono" x="580" y="428" font-size="13">none</text>
+  <text class="ok" x="816" y="428" font-size="13" font-weight="700">PASS</text>
+  <text class="t" x="32" y="464" font-size="14">recovered trajectory</text>
+  <text class="m mono" x="400" y="464" font-size="13">none..moderate</text>
+  <text class="t mono" x="580" y="464" font-size="13">none</text>
+  <text class="ok" x="816" y="464" font-size="13" font-weight="700">PASS</text>
+  <path class="ln" d="M32 488 H928" stroke-width="1"/>
+  <text class="t" x="32" y="520" font-size="16" font-weight="600">5 of 10 in range. It missed 4 of the 6 risk cases.</text>
+  <text class="m" x="32" y="546" font-size="14">A "none" from this screen tells you very little. So when the models fail, Harbor returns 503 instead of passing it on as safe.</text>
+</svg>

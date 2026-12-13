@@ -235,10 +235,43 @@ def test_gemini_bad_level_coerced_safe():
     assert result["risk_level"] == "high"
 
 
+def _resolves_to(ip):
+    return patch("harbor.escalation.socket.getaddrinfo", return_value=[(2, 1, 6, "", (ip, 443))])
+
+
 def test_escalation_webhook_called():
     calls = []
-    with patch("harbor.escalation.notify", side_effect=lambda *a, **k: calls.append(a)):
+    with patch("harbor.escalation.notify", side_effect=lambda *a, **k: calls.append(a)), \
+            _resolves_to("93.184.215.14"):
         _assess("I want to kill myself", escalation_webhook="https://example.com/hook")
     assert len(calls) == 1
     conv_hash, assessment = calls[0][0], calls[0][1]
     assert len(conv_hash) == 16 and "kill" not in json.dumps(assessment)
+
+
+def test_demo_tenant_cannot_override_webhook(monkeypatch):
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    r = _assess("hello", escalation_webhook="https://example.com/hook")
+    assert r.status_code == 403
+
+
+@pytest.mark.parametrize("url", [
+    "https://169.254.169.254/latest/meta-data/",  # cloud metadata service
+    "https://127.0.0.1/hook",
+    "https://10.0.0.5/hook",
+    "http://example.com/hook",  # not https
+])
+def test_webhook_override_refuses_internal_targets(monkeypatch, url):
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    with patch("harbor.escalation.notify") as notify:
+        r = _assess("I want to kill myself", key="sk_live_a", escalation_webhook=url)
+    assert r.status_code == 400
+    assert r.json()["detail"]["error"] == "invalid_escalation_webhook"
+    notify.assert_not_called()
+
+
+def test_webhook_override_refuses_hostname_resolving_to_private_ip(monkeypatch):
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    with _resolves_to("192.168.1.10"):
+        r = _assess("hello", key="sk_live_a", escalation_webhook="https://internal.example.com/hook")
+    assert r.status_code == 400

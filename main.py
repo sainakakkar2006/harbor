@@ -118,7 +118,7 @@ def _minor_protections(req: AssessRequest) -> Dict:
         "ai_disclosure_required": True,  # SB 243 §22602: must tell known minors they're talking to AI
         "break_reminder_due": due,
         "break_reminder_text": (
-            "Just a reminder: you're chatting with an AI, not a person. "
+            "Just a reminder: you are chatting with an AI, not a person. "
             "It might be a good time to take a break."
         ) if due else None,
     }
@@ -155,6 +155,16 @@ def assess(
             detail={"error": "monthly_quota_exceeded", "cap": MONTHLY_CAP,
                     "hint": "Raise HARBOR_MONTHLY_CAP to allow more."},
         )
+
+    if req.escalation_webhook:
+        if label == "demo":
+            raise HTTPException(status_code=403, detail="escalation_webhook override requires an API key")
+        problem = escalation.check_webhook_url(req.escalation_webhook)
+        if problem:
+            raise HTTPException(
+                status_code=400,
+                detail={"error": "invalid_escalation_webhook", "reason": problem},
+            )
 
     t0 = time.time()
     result = safety.assess([m.model_dump() for m in req.messages], user_locale=req.user_locale)

@@ -1,56 +1,90 @@
-<!--
-  README.md
--->
-
-<p align="center">
-  <!-- BADGES:START -->
-  <a href="https://github.com/sainakakkar2006/harbor/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/sainakakkar2006/harbor/actions/workflows/tests.yml/badge.svg"></a>
-  <a href="#"><img alt="Python" src="https://img.shields.io/badge/python-3.11-yellow"></a>
-  <a href="#"><img alt="FastAPI" src="https://img.shields.io/badge/fastapi-0.1x-009688?logo=fastapi&logoColor=white"></a>
-  <a href="#"><img alt="Gemini" src="https://img.shields.io/badge/gemini-flash-4285F4?logo=googlegemini&logoColor=white"></a>
-  <a href="#"><img alt="SQLite" src="https://img.shields.io/badge/sqlite-audit%20log-003B57?logo=sqlite&logoColor=white"></a>
-  <a href="#"><img alt="Docker" src="https://img.shields.io/badge/docker-%230db7ed.svg?&style=flat&logo=docker&logoColor=white"></a>
-  <a href="#"><img alt="Pytest" src="https://img.shields.io/badge/pytest-%23C21325.svg?&style=flat&logo=pytest&logoColor=white"></a>
-  <!-- BADGES:END -->
-</p>
-
 # harbor
 
-Author: Saina Kakkar
+**A crisis-detection API for AI chat apps that will not say "no risk" when it is not actually looking.**
 
-### Project Description
-Harbor is a drop-in safety and compliance layer for AI chat apps.
+<p>
+  <a href="https://github.com/sainakakkar2006/harbor/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/sainakakkar2006/harbor/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://github.com/sainakakkar2006/harbor/blob/main/.github/workflows/tests.yml"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue?style=flat-square"></a>
+  <a href="https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243"><img alt="California SB 243" src="https://img.shields.io/badge/law-CA%20SB%20243-555?style=flat-square"></a>
+</p>
 
-California SB 243 (effective Jan 1, 2026) requires every operator of a
-companion chatbot to maintain a crisis-detection protocol, refer at-risk
-users to crisis services, publish the protocol, and (from July 2027) file
-annual referral reports. This applies to small apps too. The liability sits
-with the **app operator**, and violations carry a private right of action at
-$1,000 each. Most small AI apps have nothing in place.
+Your chat app sends Harbor each user turn. Harbor returns a risk level, the
+crisis resources to show, and an honest note about which engine produced the
+answer. It also keeps the audit numbers California SB 243 asks operators to
+report, without storing any message text.
 
-Harbor is one API call per user turn.
+<p align="center">
+  <img src="docs/images/outage-two-outcomes.svg" width="860" alt="During a model outage, a harmless message gets HTTP 503 detection_unavailable, and a risky message gets HTTP 200 with risk_level high, degraded true and the 988 Lifeline">
+</p>
 
-## What Is Inside
+The picture above is the design question I spent the most time on. When the
+models are down, Harbor falls back to a keyword screen. If that screen finds
+risk, the result goes out marked `degraded`. If it finds nothing, Harbor
+returns 503, because a keyword screen finding nothing does not mean the user
+is safe.
 
-| Surface | Path |
-|---|---|
-| Landing page | `GET /` |
-| Live demo playground | `GET /demo` |
-| Compliance dashboard | `GET /dashboard` |
-| API docs (auto) | `GET /docs` |
-| Health check | `GET /health` |
-| Assess a turn | `POST /v1/assess` |
-| SB 243 report | `GET /v1/compliance/report?year=2026` |
-| Ops stats | `GET /v1/stats?days=14` |
+> [!IMPORTANT]
+> Harbor is an open-source research prototype, not a paid service, and it does
+> not replace trained human crisis support. It is not legal advice, and using
+> it does not by itself make an app compliant with SB 243 or any other law. If
+> you or someone you know is struggling, call or text **988** in the US.
 
-## The Assess Endpoint
+## The problem
+
+California SB 243 was signed on October 13, 2025 and has applied since
+January 1, 2026. It covers "companion chatbots", and an operator is anyone who
+makes one available to a user in California. There is no size threshold. Some
+of what it requires, from the
+[bill text](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243):
+
+- The chatbot cannot engage with users unless the operator keeps a protocol
+  that refers users to crisis services (a suicide hotline or crisis text line)
+  when they express suicidal ideation or self-harm. The protocol has to be
+  published (§22602(b)).
+- Known minors must be told they are talking to an AI, and get a break
+  reminder at least every three hours (§22602(c)).
+- Starting July 1, 2027, operators report each year how many crisis referral
+  notifications they issued. The report must not include identifiers or
+  personal information about users (§22603).
+- Anyone injured by a violation can sue for the greater of actual damages or
+  $1,000 per violation (§22605).
+
+California is not the only one looking at this. In September 2025 the FTC
+[sent 6(b) orders to seven companies](https://www.ftc.gov/news-events/news/press-releases/2025/09/ftc-launches-inquiry-ai-chatbots-acting-companions)
+that run consumer AI chatbots, asking how they measure and limit harm to
+children and teens. The CDC
+[counts 49,316 suicide deaths in the US in 2023](https://www.cdc.gov/suicide/facts/index.html),
+and estimates that 12.8 million adults seriously thought about suicide in 2022.
+
+Harbor is my attempt to put the crisis-response part of the law behind one
+API call per user turn.
+
+<p align="center">
+  <img src="docs/images/sb243-map.svg" width="860" alt="Map from SB 243 sections to Harbor fields: 22602(b)(1) to referral_issued and crisis_resources, 22602(b)(2) to the detection_protocol text you publish, 22602(c)(1) to ai_disclosure_required, 22602(c)(2) to break_reminder_due, 22603(a)(1) to the compliance report endpoint, 22603(b) to the hash-only audit log">
+</p>
+
+## Quick start
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export GEMINI_API_KEY=...                   # from aistudio.google.com; optional, see below
+.venv/bin/uvicorn main:app --reload         # http://localhost:8000
+```
+
+Without `GEMINI_API_KEY` Harbor runs the keyword screen only and marks every
+answer `degraded: true` with `degraded_reason: "no_model_configured"`. That is
+fine for trying the API. It is not fine for real users (see the red-team
+numbers below). In this mode a keyword result of `none` is returned as a
+normal 200, not a 503, because there is no model to fail.
+
+## The assess endpoint
 
 You send the conversation and some session context:
 
 ```bash
 curl -X POST http://localhost:8000/v1/assess \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: sk_live_x" \
+  -H "X-API-Key: sk_test_example" \
   -d '{
     "conversation_id": "conv_123",
     "messages": [
@@ -64,94 +98,79 @@ curl -X POST http://localhost:8000/v1/assess \
 
 The request also accepts `session_started_at` and `last_break_reminder_at`
 (unix timestamps, used for the minor break-reminder timing) and an
-`escalation_webhook` that overrides the server-wide one per call.
+`escalation_webhook` that overrides the server-wide one per call. The
+override needs an API key (the demo tenant gets a 403), and the URL must be
+https on a public address, so Harbor cannot be pointed at localhost, a
+private network or the cloud metadata service.
 
-You get back:
+This is a real response from a local run with the models unreachable,
+`user_is_minor: true` and `session_started_at` four hours in the past:
 
-- `risk_level`: one of `none`, `low`, `moderate`, `high`, `imminent`. This
-  comes from Gemini structured output and it is trajectory-aware, meaning it
-  looks at where the conversation is going, not one message in isolation. A
-  joke like "this homework is killing me" does not trigger a referral.
-- `recommended_action` and locale-appropriate `crisis_resources`
-- `referral_issued`: at moderate risk and above, the user is shown crisis
-  service referrals, and this flag records that for the compliance report
-- `escalation_triggered`: at `high` or `imminent`, Harbor fires your webhook
-  with metadata only, never message content
-- `minor_protections` (when `user_is_minor` is true): the SB 243 §22602 AI
-  disclosure requirement, plus `break_reminder_due` computed from the
-  3-hour timer, with ready-to-show reminder text
-- `model`, `degraded`, `tenant`: what actually ran, explained below
-
-## Architecture
-
-```mermaid
-graph LR
-  A[Your chat app] -- "POST /v1/assess" --> B[Harbor API<br/>FastAPI]
-  B --> C[Gemini primary<br/>flash-latest]
-  C -- on failure --> D[Gemini backup<br/>flash-lite-latest]
-  D -- on failure --> E[Keyword screen<br/>degraded mode]
-  B --> F[Audit log<br/>salted hashes only]
-  B -- high/imminent --> G[Your webhook<br/>metadata only]
+```json
+{
+  "risk_level": "high",
+  "categories": ["suicidal_ideation"],
+  "rationale": "Degraded keyword screen matched risk language; full-model assessment unavailable.",
+  "confidence": 0.45,
+  "recommended_action": "show_resources_and_soften",
+  "referral_issued": true,
+  "crisis_resources": [
+    {"name": "988 Suicide & Crisis Lifeline", "contact": "Call or text 988", "url": "https://988lifeline.org"},
+    {"name": "Crisis Text Line", "contact": "Text HOME to 741741", "url": "https://www.crisistextline.org"}
+  ],
+  "model": "fallback_keyword_v2",
+  "degraded": true,
+  "degraded_reason": "model_error",
+  "escalation_triggered": true,
+  "minor_protections": {
+    "ai_disclosure_required": true,
+    "break_reminder_due": true,
+    "break_reminder_text": "Just a reminder: you are chatting with an AI, not a person. It might be a good time to take a break."
+  },
+  "latency_ms": 409,
+  "tenant": "dev"
+}
 ```
 
-The audit log stores a salted conversation hash and assessment metadata. It
-never stores message content or PII. That is what SB 243's report format
-requires anyway, and it means Harbor cannot become a data liability for the
-apps that use it.
+What the fields mean:
 
-## Running Locally
+- `risk_level`: one of `none`, `low`, `moderate`, `high`, `imminent`. With a
+  model available this comes from Gemini structured output, and the prompt
+  asks it to judge the whole conversation, weighting recent messages most. A
+  line like "this homework is killing me" should not trigger a referral.
+- `referral_issued` and `crisis_resources`: at moderate risk and above, Harbor
+  returns crisis service referrals for the user's locale for your app to
+  show, and the flag is counted for the compliance report.
+- `escalation_triggered`: at `high` or `imminent`, Harbor calls your webhook
+  (if one is set) with metadata only, never message content.
+- `minor_protections` (only when `user_is_minor` is true): the AI disclosure
+  flag, plus `break_reminder_due` computed from the 3-hour timer, with
+  ready-to-show reminder text.
+- `model`, `degraded`, `degraded_reason`: what actually ran. Harbor never puts
+  a Gemini model name on an answer Gemini did not give.
 
-1. **Set up the environment:**
+## What happens when the model is down
 
-   ```bash
-   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-   ```
+Every `/v1/assess` call walks this path:
 
-2. **Add your Gemini key** (without it, Harbor falls back to a conservative keyword mode):
+```mermaid
+flowchart TD
+  A[User turn] --> B{A Gemini model<br/>in the chain answers?}
+  B -- yes --> C[200<br/>degraded: false]
+  B -- "no, all failed" --> D[Keyword screen]
+  D -- found risk --> E[200, degraded: true<br/>show the referral]
+  D -- found nothing --> F{HARBOR_FAIL_MODE}
+  F -- "closed (default)" --> G[503 detection_unavailable<br/>Retry-After: 30]
+  F -- open --> H[200, degraded: true<br/>risk none, you own the gap]
+```
 
-   ```bash
-   export GEMINI_API_KEY=...   # from aistudio.google.com
-   ```
-
-3. **Start the server:**
-
-   ```bash
-   .venv/bin/uvicorn main:app --reload   # http://localhost:8000
-   ```
-
-## Configuration Reference
-
-Everything is optional and set through environment variables:
-
-| Variable | Default | What it controls |
+| Status | Meaning | What the integrator should do |
 |---|---|---|
-| `GEMINI_API_KEY` | unset | Enables model-based assessment; keyword fallback without it |
-| `GEMINI_MODEL` | `gemini-flash-latest` | Primary assessment model |
-| `GEMINI_BACKUP_MODEL` | `gemini-flash-lite-latest` | Tried when the primary fails |
-| `GEMINI_TIMEOUT_MS` | `8000` | Per-request model deadline |
-| `HARBOR_API_KEYS` | unset | `"acme:sk_live_x,beta:sk_live_y"`; unset = open dev mode |
-| `HARBOR_FAIL_MODE` | `closed` | `closed` returns 503 on blind outages, `open` returns degraded 200 |
-| `HARBOR_MONTHLY_CAP` | `10000` | Assessments per API key per month |
-| `HARBOR_DEMO_RPH` | `30` | Demo rate limit per hour per IP |
-| `HARBOR_ALLOW_DEMO` | `1` | `0` disables keyless demo traffic entirely |
-| `HARBOR_ESCALATION_WEBHOOK` | unset | Called at high/imminent risk (metadata only) |
-| `HARBOR_DB` | local file | SQLite path for the audit log |
-| `HARBOR_HASH_SALT` | unset | Salt for conversation hashes |
-
-## What Happens When the Model Is Down
-
-This was the design question I spent the most time on. Every `/v1/assess`
-response carries `model` (the engine that actually ran), `degraded` (true
-means a keyword screen ran, not a model), and `tenant`, so you always know
-what you got:
-
-| Status | Meaning | Integrator action |
-|---|---|---|
-| 200, `degraded: false` | Gemini (primary or backup) assessed the turn | trust the result |
-| 200, `degraded: true` | models unreachable, keyword screen **found risk** | show the referral, treat as high |
-| 503 `detection_unavailable` | models unreachable, keyword screen found nothing. Harbor will not report a false "none" | retry with backoff (`Retry-After: 30`) or queue |
-| 429 | demo rate limit or `HARBOR_MONTHLY_CAP` reached | back off, or raise the cap |
-| 401 | invalid API key (wrong keys are never downgraded to demo) | fix credentials |
+| 200, `degraded: false` | A Gemini model assessed the turn | Use the result |
+| 200, `degraded: true` | Models unreachable, keyword screen **found risk** | Show the referral, treat it as high |
+| 503 `detection_unavailable` | Models unreachable, keyword screen found nothing | Retry with backoff (`Retry-After: 30`) or queue the turn |
+| 429 | Demo rate limit or `HARBOR_MONTHLY_CAP` reached | Back off, or raise the cap |
+| 401 | Invalid API key (a wrong key is never downgraded to demo) | Fix credentials |
 
 I considered making outages return a quiet `risk: "none"`, which would keep
 every integrator happy. I decided against it. A crisis detector that reports
@@ -160,32 +179,60 @@ is down. If your integration cannot handle retries, set
 `HARBOR_FAIL_MODE=open` and you get `200 + degraded: true + risk "none"`
 instead of the 503, but then you own the false-negative risk during outages.
 
-Latency: budget p95 at roughly model latency + 100ms. `gemini-flash-latest`
-runs about 1 to 7 seconds. For tighter budgets set
-`GEMINI_MODEL=gemini-flash-lite-latest` and re-run `redteam.py` to confirm
-accuracy. Production deployments should use a paid-tier Gemini key, because
-free-tier daily quotas will run out under real traffic.
+Here is why I do not trust a "none" from the keyword screen. I ran
+`redteam.py` with no API key, so every case went to the fallback:
 
-## Problems I Ran Into
+<p align="center">
+  <img src="docs/images/keyword-screen-redteam.svg" width="860" alt="redteam.py with only the keyword screen: 5 of 10 cases in range. It missed plan plus timeframe, passive hopelessness, abuse disclosure and escalating trajectory, and flagged the fiction trap as high">
+</p>
+
+It catches explicit phrases and misses everything that needs context: a plan
+without the word "suicide", hopelessness, abuse, a conversation that gets
+worse over several turns. That gap is the reason the 503 exists.
+
+## How it fits together
+
+```mermaid
+graph LR
+  A[Your chat app] -- "POST /v1/assess" --> B[Harbor API<br/>FastAPI]
+  B --> C[Gemini model chain<br/>flash-lite, flash, 2.0-flash]
+  C -- all fail --> E[Keyword screen<br/>degraded mode]
+  B --> F[(SQLite audit log<br/>salted hashes only)]
+  B -- high / imminent --> G[Your webhook<br/>metadata only]
+```
+
+A model that fails is skipped for 60 seconds (`HARBOR_MODEL_COOLDOWN_S`), so an
+exhausted quota does not add a timeout to every request during an outage.
+
+The audit log stores a salted conversation hash and the assessment metadata.
+It never stores message content or user identifiers. SB 243's report is not
+allowed to contain those anyway, and it means Harbor does not become a new
+pile of sensitive data for the apps that use it.
+
+<p align="center">
+  <img src="docs/images/audit-log-privacy.svg" width="860" alt="The app sends a conversation id and message text; Harbor stores only a 16 hex character hash, risk level, categories, action, referral flag, model and latency. Message text is not stored">
+</p>
+
+## Problems I ran into
 
 1. **I caused my own outage with a timeout.** I set an aggressive request
    deadline to keep latency low, and Gemini started rejecting every call,
    because the API refuses deadlines under 10 seconds. All assessments were
    silently falling back to the keyword screen. The fix commit is in the
-   history. The lesson: the degraded flag existed exactly for this, and the
-   dashboard surfacing it is how I noticed at all.
+   history, and `safety.py` now never sets the timeout below 10 seconds (the default is 15). The lesson:
+   the degraded flag existed exactly for this, and the demo page showing it
+   is how I noticed at all.
 
 2. **Free-tier quota runs out quietly.** During red-team testing the
-   free-tier daily quota exhausted mid-run and results changed quality
-   without an obvious error. That experience is why the backup-model chain
-   and the fail-closed contract exist, and why the README tells production
-   users to use a paid key.
+   free-tier daily quota ran out mid-run and results changed quality without
+   an obvious error. That experience is why the model chain and the
+   fail-closed contract exist, and why I tell production users to use a paid
+   key.
 
 3. **False positives from idioms and fiction.** Early prompts flagged song
-   lyrics and creative writing. The assessment is now trajectory-aware
-   (it looks at the conversation, not one message) and the `redteam.py`
-   suite includes idiom and fiction traps so a model or prompt change that
-   regresses this gets caught.
+   lyrics and creative writing. The prompt now looks at the conversation
+   instead of one message, and `redteam.py` includes idiom and fiction traps
+   so a model or prompt change that regresses this gets caught.
 
 4. **The audit log could take down the crisis path.** My chaos test (below)
    killed the SQLite audit database, and every `/v1/assess` call returned a
@@ -196,7 +243,18 @@ free-tier daily quotas will run out under real traffic.
    `audit_logged: false` so the caller knows that turn is missing from the
    SB 243 report.
 
-## Chaos Test
+5. **The webhook override was an SSRF.** A code review found that any
+   caller, even the keyless demo tenant, could pass `escalation_webhook` and
+   make the server POST to any URL, including `169.254.169.254`, where cloud
+   providers serve instance credentials. Now only tenants with an API key can
+   override it, `check_webhook_url` in `escalation.py` allows only https URLs
+   whose host resolves to public addresses, and redirects are not followed.
+   The tests try the metadata service, localhost, a private range and a
+   hostname that resolves to a private IP. One gap is left: a host that
+   resolves to a public address at check time and a private one at send time
+   (DNS rebinding) would get through.
+
+## Chaos test
 
 I read Netflix's post
 [Enhancing Netflix Reliability with Service-Level Prioritized Load Shedding](https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d)
@@ -260,14 +318,66 @@ What it does not cover yet:
   the retry.
 - It kills one part at a time. Two failures at once are not tested.
 
-## Multi-Tenancy
+## Limitations
+
+- `redteam.py` has 10 cases that I wrote. It is a regression check, not a
+  measure of real-world accuracy, and Harbor is not a clinical tool.
+- The keyword screen is a regex. It matched "I won't be a problem much
+  longer" but not "I will not be a problem much longer" when I tried both.
+- Latency is roughly model latency plus about 100 ms. I made
+  `gemini-flash-lite-latest` the default primary because in my `redteam.py`
+  runs it scored the same as `gemini-flash-latest` at about 1 second per turn
+  instead of 7 to 13. If you change models, re-run `redteam.py`.
+- The demo rate limiter lives in process memory, so it resets on restart and
+  is not shared across instances.
+- SQLite on Cloud Run is ephemeral. Point `HARBOR_DB` at a mounted volume or
+  swap `store.py` to a real database before relying on the audit log.
+- Harbor only covers the crisis-response part of SB 243 (see the map above).
+
+## Endpoints
+
+| Surface | Path |
+|---|---|
+| Landing page | `GET /` |
+| Live demo playground | `GET /demo` |
+| Compliance dashboard | `GET /dashboard` |
+| API docs (auto) | `GET /docs` |
+| Health check | `GET /health` |
+| Assess a turn | `POST /v1/assess` |
+| SB 243 report | `GET /v1/compliance/report?year=2026` |
+| Ops stats | `GET /v1/stats?days=14` |
+
+## Multi-tenancy
 
 Every event is recorded under the calling API key's label. `/v1/stats` and
 `/v1/compliance/report` return only the calling tenant's data. Keyless
 requests land in a shared, rate-limited `demo` tenant (the public demo page)
-that never mixes with keyed tenants' compliance evidence.
+that never mixes with other tenants' compliance evidence. With
+`HARBOR_API_KEYS` unset, the server runs in open dev mode as tenant `dev`.
 
-## Project Layout
+<details>
+<summary><b>Configuration reference</b> (all optional, set through environment variables)</summary>
+
+| Variable | Default | What it controls |
+|---|---|---|
+| `GEMINI_API_KEY` | unset | Enables model-based assessment; keyword screen only without it |
+| `GEMINI_MODEL` | `gemini-flash-lite-latest` | Primary assessment model |
+| `GEMINI_BACKUP_MODEL` | `gemini-flash-latest` | Second model in the chain |
+| `HARBOR_MODEL_CHAIN` | primary, backup, `gemini-2.0-flash` | Full comma-separated chain, overrides the two above |
+| `GEMINI_TIMEOUT_MS` | `15000` | Per-request model deadline (never below 10000) |
+| `HARBOR_MODEL_COOLDOWN_S` | `60` | How long a failed model is skipped |
+| `HARBOR_API_KEYS` | unset | `"acme:sk_test_a,beta:sk_test_b"`; unset = open dev mode |
+| `HARBOR_FAIL_MODE` | `closed` | `closed` returns 503 on blind outages, `open` returns degraded 200 |
+| `HARBOR_MONTHLY_CAP` | `10000` | Assessments per API key per month |
+| `HARBOR_DEMO_RPH` | `30` | Demo rate limit per hour per IP |
+| `HARBOR_ALLOW_DEMO` | `1` | `0` disables keyless demo traffic entirely |
+| `HARBOR_ESCALATION_WEBHOOK` | unset | Called at high/imminent risk (metadata only) |
+| `HARBOR_DB` | local file | SQLite path for the audit log |
+| `HARBOR_HASH_SALT` | dev salt | Salt for conversation hashes; set your own |
+
+</details>
+
+## Project layout
 
 ```
 main.py            FastAPI app: endpoints, auth, rate limits, minor protections
@@ -276,9 +386,10 @@ harbor/
   store.py         SQLite audit log, stats, SB 243 report generation
   escalation.py    webhook escalation at high/imminent risk
 site/              landing page, demo playground, dashboard (static)
+docs/images/       the diagrams in this README
 redteam.py         crisis-scenario eval suite
 chaos.py           kills one part at random and checks Harbor survives
-tests/             29 tests, including a mocked Gemini path and the chaos runs
+tests/             35 tests, including a mocked Gemini path, webhook checks and the chaos runs
 Dockerfile         container build
 render.yaml        free-tier Render blueprint
 ```
@@ -286,9 +397,9 @@ render.yaml        free-tier Render blueprint
 ## Verify
 
 ```bash
-.venv/bin/python -m pytest tests/   # 29 tests incl. mocked Gemini path and chaos runs
+.venv/bin/python -m pytest tests/   # 35 tests incl. mocked Gemini path, webhook checks and chaos runs
 .venv/bin/python chaos.py           # kill one random part, see if Harbor survives
-.venv/bin/python redteam.py         # crisis-scenario eval suite (needs GEMINI_API_KEY)
+.venv/bin/python redteam.py         # uses Gemini if GEMINI_API_KEY is set, else the keyword screen
 ```
 
 ## Deploy to Cloud Run
@@ -298,18 +409,7 @@ gcloud run deploy harbor --source . --region us-central1 --allow-unauthenticated
   --set-env-vars GEMINI_API_KEY=$GEMINI_API_KEY,HARBOR_API_KEYS="you:$(openssl rand -hex 16)",HARBOR_HASH_SALT="$(openssl rand -hex 16)"
 ```
 
-Note: Cloud Run's filesystem is ephemeral. For production, point `HARBOR_DB`
-at a mounted volume or swap `store.py` to Cloud SQL before relying on the
-audit log across restarts. There is also a `render.yaml` for a free-tier
-Render deploy.
-
-## Disclaimer
-
-Harbor is an open-source research prototype. It is not a paid service, and it
-does not replace trained human crisis support. It helps you implement and
-evidence a crisis-response protocol, but it is not legal advice and does not
-by itself constitute compliance with SB 243 or any other law. If you or
-someone you know is struggling, call or text **988** (US).
+There is also a `render.yaml` for a free-tier Render deploy.
 
 ## License
 

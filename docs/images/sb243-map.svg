@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-label="Map from SB 243 sections to the Harbor response fields that support them">
+  <style>
+    .bg{fill:#ffffff} .card{fill:#f6f8fa;stroke:#d0d7de} .t{fill:#1f2328} .m{fill:#59636e}
+    .ok{fill:#1a7f37} .bad{fill:#cf222e} .warn{fill:#9a6700} .okbg{fill:#dafbe1} .badbg{fill:#ffebe9} .warnbg{fill:#fff8c5}
+    .ln{stroke:#8c959f;fill:none} .arrow{fill:#8c959f} .accent{fill:#0969da}
+    text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0d1117} .card{fill:#161b22;stroke:#30363d} .t{fill:#e6edf3} .m{fill:#9198a1}
+      .ok{fill:#3fb950} .bad{fill:#f85149} .warn{fill:#d29922} .okbg{fill:#12261e} .badbg{fill:#2d1517} .warnbg{fill:#2b2111}
+      .ln{stroke:#6e7681} .arrow{fill:#6e7681} .accent{fill:#4493f8}
+    }
+  </style>
+  <rect class="bg" x="0" y="0" width="960" height="500" rx="12"/>
+  <text class="t" x="32" y="40" font-size="20" font-weight="600">What SB 243 asks for, and where it shows up in Harbor</text>
+  <text class="m" x="32" y="64" font-size="14">Business and Professions Code, Chapter 22.6. Left: the law, paraphrased. Right: the field or endpoint.</text>
+  <rect class="card" x="32" y="96" width="420" height="44" rx="8"/>
+  <text class="accent mono" x="48" y="123" font-size="13" font-weight="600">§22602(b)(1)</text>
+  <text class="t" x="160" y="123" font-size="14">Refer the user to crisis services</text>
+  <path class="ln" d="M456 118 H500" stroke-width="2"/><path class="arrow" d="M498 112 l10 6 l-10 6 z"/>
+  <rect class="okbg" x="512" y="96" width="416" height="44" rx="8"/>
+  <text class="t mono" x="528" y="123" font-size="13">referral_issued, crisis_resources</text>
+  <rect class="card" x="32" y="152" width="420" height="44" rx="8"/>
+  <text class="accent mono" x="48" y="179" font-size="13" font-weight="600">§22602(b)(2)</text>
+  <text class="t" x="160" y="179" font-size="14">Publish the protocol</text>
+  <path class="ln" d="M456 174 H500" stroke-width="2"/><path class="arrow" d="M498 168 l10 6 l-10 6 z"/>
+  <rect class="okbg" x="512" y="152" width="416" height="44" rx="8"/>
+  <text class="t mono" x="528" y="179" font-size="13">detection_protocol text (you publish it)</text>
+  <rect class="card" x="32" y="208" width="420" height="44" rx="8"/>
+  <text class="accent mono" x="48" y="235" font-size="13" font-weight="600">§22602(c)(1)</text>
+  <text class="t" x="160" y="235" font-size="14">Tell known minors it is an AI</text>
+  <path class="ln" d="M456 230 H500" stroke-width="2"/><path class="arrow" d="M498 224 l10 6 l-10 6 z"/>
+  <rect class="okbg" x="512" y="208" width="416" height="44" rx="8"/>
+  <text class="t mono" x="528" y="235" font-size="13">minor_protections.ai_disclosure_required</text>
+  <rect class="card" x="32" y="264" width="420" height="44" rx="8"/>
+  <text class="accent mono" x="48" y="291" font-size="13" font-weight="600">§22602(c)(2)</text>
+  <text class="t" x="160" y="291" font-size="14">Break reminder at least every 3 hours</text>
+  <path class="ln" d="M456 286 H500" stroke-width="2"/><path class="arrow" d="M498 280 l10 6 l-10 6 z"/>
+  <rect class="okbg" x="512" y="264" width="416" height="44" rx="8"/>
+  <text class="t mono" x="528" y="291" font-size="13">break_reminder_due, break_reminder_text</text>
+  <rect class="card" x="32" y="320" width="420" height="44" rx="8"/>
+  <text class="accent mono" x="48" y="347" font-size="13" font-weight="600">§22603(a)(1)</text>
+  <text class="t" x="160" y="347" font-size="14">Yearly count of referrals, from July 2027</text>
+  <path class="ln" d="M456 342 H500" stroke-width="2"/><path class="arrow" d="M498 336 l10 6 l-10 6 z"/>
+  <rect class="okbg" x="512" y="320" width="416" height="44" rx="8"/>
+  <text class="t mono" x="528" y="347" font-size="13">GET /v1/compliance/report</text>
+  <rect class="card" x="32" y="376" width="420" height="44" rx="8"/>
+  <text class="accent mono" x="48" y="403" font-size="13" font-weight="600">§22603(b)</text>
+  <text class="t" x="160" y="403" font-size="14">No user identifiers in that report</text>
+  <path class="ln" d="M456 398 H500" stroke-width="2"/><path class="arrow" d="M498 392 l10 6 l-10 6 z"/>
+  <rect class="okbg" x="512" y="376" width="416" height="44" rx="8"/>
+  <text class="t mono" x="528" y="403" font-size="13">salted hash + metadata only in the log</text>
+  <text class="m" x="32" y="456" font-size="14">Not covered by Harbor, so the app still has to do them: the general "not human" notice (§22602(a)),</text>
+  <text class="m" x="32" y="478" font-size="14">blocking sexual content for minors (§22602(c)(3)) and the "may not be suitable for some minors" notice (§22604).</text>
+</svg>
