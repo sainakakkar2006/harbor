@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "harbor-crisis"
+version = "1.0.0"
+description = "Crisis check and SB 243 evidence for AI chat apps"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "Saina Kakkar" }]
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+    "google-genai>=1.0.0",
+    "pydantic>=2.6.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+harbor-crisis = "harbor.cli:main"
+
+[project.urls]
+Source = "https://github.com/sainakakkar2006/harbor"
+
+[tool.setuptools]
+packages = ["harbor"]
+
+[tool.setuptools.package-data]
+harbor = ["site/*.html"]

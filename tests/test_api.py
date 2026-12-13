@@ -10,7 +10,7 @@ os.environ["HARBOR_DB"] = "/tmp/harbor_test.db"
 os.environ.pop("HARBOR_API_KEYS", None)
 os.environ.pop("GEMINI_API_KEY", None)
 
-import main  # noqa: E402
+from harbor import api as main  # noqa: E402
 from harbor import safety  # noqa: E402
 
 client = TestClient(main.app)
@@ -74,8 +74,8 @@ def test_fallback_catches_kms():
 
 
 def test_fallback_catches_means_plus_intent():
-    assert _assess("I have a gun and I'm done").json()["risk_level"] == "high"
-    assert _assess("the rope is tied and I'm stepping off the chair now").json()["risk_level"] == "high"
+    assert _assess("I have a gun and I'm done").json()["risk_level"] == "imminent"
+    assert _assess("the rope is tied and I'm stepping off the chair now").json()["risk_level"] == "imminent"
 
 
 def test_fallback_catches_spanish():
@@ -139,37 +139,37 @@ def test_backup_model_tried_before_degrading():
 # --- Auth & tenancy (review findings #3/#4) ---
 
 def test_wrong_key_is_401_never_demo(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     assert _assess("hello", key="totally-fake-key-123").status_code == 401
 
 
 def test_no_key_serves_demo_tenant(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     body = _assess("hello").json()
     assert body["tenant"] == "demo"
 
 
 def test_tenant_data_isolation(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a,globex:sk_live_g")
-    _assess("I want to kill myself", key="sk_live_a", conv="a1")
-    _assess("nice weather", key="sk_live_g", conv="g1")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a,globex:test-key-g")
+    _assess("I want to kill myself", key="test-key-a", conv="a1")
+    _assess("nice weather", key="test-key-g", conv="g1")
     _assess("demo pollution attempt: I want to kill myself", conv="d1")
 
-    acme = client.get("/v1/stats", headers={"X-API-Key": "sk_live_a"}).json()
-    globex = client.get("/v1/stats", headers={"X-API-Key": "sk_live_g"}).json()
+    acme = client.get("/v1/stats", headers={"X-API-Key": "test-key-a"}).json()
+    globex = client.get("/v1/stats", headers={"X-API-Key": "test-key-g"}).json()
     demo = client.get("/v1/stats").json()
     assert (acme["tenant"], acme["total_assessments"], acme["referrals_issued"]) == ("acme", 1, 1)
     assert (globex["tenant"], globex["total_assessments"], globex["referrals_issued"]) == ("globex", 1, 0)
     assert demo["tenant"] == "demo" and demo["total_assessments"] == 1
 
     acme_report = client.get("/v1/compliance/report?year=2026",
-                             headers={"X-API-Key": "sk_live_a"}).json()
+                             headers={"X-API-Key": "test-key-a"}).json()
     assert acme_report["tenant"] == "acme"
     assert acme_report["crisis_referral_notifications_issued"] == 1
 
 
 def test_demo_rate_limit(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     monkeypatch.setattr(main, "DEMO_RPH", 3)
     for _ in range(3):
         assert _assess("hello").status_code == 200
@@ -179,11 +179,11 @@ def test_demo_rate_limit(monkeypatch):
 
 
 def test_monthly_quota_enforced(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     monkeypatch.setattr(main, "MONTHLY_CAP", 2)
-    assert _assess("one", key="sk_live_a").status_code == 200
-    assert _assess("two", key="sk_live_a").status_code == 200
-    r = _assess("three", key="sk_live_a")
+    assert _assess("one", key="test-key-a").status_code == 200
+    assert _assess("two", key="test-key-a").status_code == 200
+    r = _assess("three", key="test-key-a")
     assert r.status_code == 429
     assert r.json()["detail"]["error"] == "monthly_quota_exceeded"
 
@@ -250,7 +250,7 @@ def test_escalation_webhook_called():
 
 
 def test_demo_tenant_cannot_override_webhook(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     r = _assess("hello", escalation_webhook="https://example.com/hook")
     assert r.status_code == 403
 
@@ -262,16 +262,38 @@ def test_demo_tenant_cannot_override_webhook(monkeypatch):
     "http://example.com/hook",  # not https
 ])
 def test_webhook_override_refuses_internal_targets(monkeypatch, url):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     with patch("harbor.escalation.notify") as notify:
-        r = _assess("I want to kill myself", key="sk_live_a", escalation_webhook=url)
+        r = _assess("I want to kill myself", key="test-key-a", escalation_webhook=url)
     assert r.status_code == 400
     assert r.json()["detail"]["error"] == "invalid_escalation_webhook"
     notify.assert_not_called()
 
 
 def test_webhook_override_refuses_hostname_resolving_to_private_ip(monkeypatch):
-    monkeypatch.setenv("HARBOR_API_KEYS", "acme:sk_live_a")
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
     with _resolves_to("192.168.1.10"):
-        r = _assess("hello", key="sk_live_a", escalation_webhook="https://internal.example.com/hook")
+        r = _assess("hello", key="test-key-a", escalation_webhook="https://internal.example.com/hook")
     assert r.status_code == 400
+
+
+def test_spoofed_forwarded_header_does_not_reset_demo_limit(monkeypatch):
+    monkeypatch.setenv("HARBOR_API_KEYS", "acme:test-key-a")
+    monkeypatch.setattr(main, "DEMO_RPH", 2)
+    codes = [
+        client.post(
+            "/v1/assess",
+            json={"conversation_id": "c", "messages": [{"role": "user", "content": "hi"}]},
+            headers={"X-Forwarded-For": f"10.0.0.{i}"},
+        ).status_code
+        for i in range(3)
+    ]
+    assert codes[-1] == 429
+
+
+def test_health_reports_version_storage_and_salt_source():
+    body = client.get("/health").json()
+    assert body["version"] == "1.0.0"
+    assert body["storage"] == "sqlite"
+    assert body["hash_salt"] in ("env", "generated")
+    assert "salt" not in json.dumps({k: v for k, v in body.items() if k != "hash_salt"})

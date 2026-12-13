@@ -1,3 +1,4 @@
+# Same as pyproject.toml. Kept for hosts that install from requirements.txt.
 fastapi>=0.110.0
 uvicorn>=0.29.0
 google-genai>=1.0.0

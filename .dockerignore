@@ -3,3 +3,7 @@ __pycache__
 *.db
 tests
 .git
+build
+dist
+*.egg-info
+docs

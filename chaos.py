@@ -45,7 +45,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-import main
+from harbor import api as main
 from harbor import safety, store
 
 PARTS = [
@@ -57,7 +57,7 @@ PARTS = [
     "escalation_webhook",
 ]
 
-API_KEY = "sk_test_chaos"
+API_KEY = "test-key-chaos"
 
 # (name, text, critical, what a healthy model says)
 TURNS = [

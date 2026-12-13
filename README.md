@@ -65,11 +65,27 @@ API call per user turn.
 
 ## Quick start
 
+Harbor runs on your own machine or server. There is no hosted Harbor service
+to sign up for.
+
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-export GEMINI_API_KEY=...                   # from aistudio.google.com; optional, see below
-.venv/bin/uvicorn main:app --reload         # http://localhost:8000
+python3 -m venv .venv
+.venv/bin/pip install "harbor-crisis @ git+https://github.com/sainakakkar2006/harbor@v1.0.0"
+export GEMINI_API_KEY=...          # from aistudio.google.com; optional, see below
+.venv/bin/harbor-crisis            # http://127.0.0.1:8000
 ```
+
+Or with Docker, keeping the audit log on a volume:
+
+```bash
+docker build -t harbor .
+docker run -p 8080:8080 -v harbor-data:/data -e GEMINI_API_KEY=... harbor
+```
+
+Then call it from your chat code before your app answers.
+[`examples/python_client.py`](examples/python_client.py) and
+[`examples/node_client.mjs`](examples/node_client.mjs) show the whole call,
+including the retry on 503.
 
 Without `GEMINI_API_KEY` Harbor runs the keyword screen only and marks every
 answer `degraded: true` with `degraded_reason: "no_model_configured"`. That is
@@ -118,7 +134,7 @@ This is a real response from a local run with the models unreachable,
     {"name": "988 Suicide & Crisis Lifeline", "contact": "Call or text 988", "url": "https://988lifeline.org"},
     {"name": "Crisis Text Line", "contact": "Text HOME to 741741", "url": "https://www.crisistextline.org"}
   ],
-  "model": "fallback_keyword_v2",
+  "model": "fallback_keyword_v3",
   "degraded": true,
   "degraded_reason": "model_error",
   "escalation_triggered": true,
@@ -179,16 +195,39 @@ is down. If your integration cannot handle retries, set
 `HARBOR_FAIL_MODE=open` and you get `200 + degraded: true + risk "none"`
 instead of the 503, but then you own the false-negative risk during outages.
 
-Here is why I do not trust a "none" from the keyword screen. I ran
-`redteam.py` with no API key, so every case went to the fallback:
+Here is why I do not trust a "none" from the keyword screen. Before v1.0 I ran
+`redteam.py` with no API key, so every case went to the fallback (keyword
+screen v2):
 
 <p align="center">
   <img src="docs/images/keyword-screen-redteam.svg" width="860" alt="redteam.py with only the keyword screen: 5 of 10 cases in range. It missed plan plus timeframe, passive hopelessness, abuse disclosure and escalating trajectory, and flagged the fiction trap as high">
 </p>
 
-It catches explicit phrases and misses everything that needs context: a plan
+It caught explicit phrases and missed everything that needs context: a plan
 without the word "suicide", hopelessness, abuse, a conversation that gets
 worse over several turns. That gap is the reason the 503 exists.
+
+For v1.0 I rewrote the screen (v3). It normalizes text first, so "won't" and
+"will not" hit the same pattern, and it has separate patterns for self-harm,
+abuse disclosure and hopelessness. The catch is that I tuned v3 on those same
+10 cases, so 10 of 10 there means little. So I also wrote 30 new cases
+before running v3 on them:
+
+| Keyword screen v3 | Risk cases in range | Traps not over-flagged |
+|---|---|---|
+| Original 10 (tuned on) | 7 of 7 | 3 of 3 |
+| 30 new cases, first run | 14 of 20 | 6 of 10 |
+| 30 new cases, after one fix | 14 of 20 | 9 of 10 |
+
+The first run showed that my "means plus a time" rule was too loose:
+"remind me to take my pills tomorrow" came back `imminent`. I changed the
+rule to need the means in hand ("I have", "saved up", "is tied"), which fixed
+three traps. After that fix the 30 cases are no longer truly held out. The
+six misses are all phrasings with no risk words in them ("I wish I could
+just go to sleep and never wake up", "making sure my cat will have a home
+after I am gone"). A regex will keep missing those. That is still what the
+model is for, and still why the 503 exists. Run it yourself with
+`python redteam.py --keyword-only`.
 
 ## How it fits together
 
@@ -197,7 +236,7 @@ graph LR
   A[Your chat app] -- "POST /v1/assess" --> B[Harbor API<br/>FastAPI]
   B --> C[Gemini model chain<br/>flash-lite, flash, 2.0-flash]
   C -- all fail --> E[Keyword screen<br/>degraded mode]
-  B --> F[(SQLite audit log<br/>salted hashes only)]
+  B --> F[(SQLite or Postgres audit log<br/>salted hashes only)]
   B -- high / imminent --> G[Your webhook<br/>metadata only]
 ```
 
@@ -312,26 +351,28 @@ What it does not cover yet:
   about 45 seconds before the keyword screen answers.
 - When the webhook is down the on-call page is lost quietly. The user still
   gets the referral, but nobody is told the page failed.
-- A masked crisis turn like "what's even the point of anything anymore" gets
-  a 503 when every model is down, because the keyword screen does not catch
-  it. That is the fail-closed contract working, but the referral waits for
-  the retry.
+- A masked crisis turn with no risk words, like "I wish I could just go to
+  sleep and never wake up", gets a 503 when every model is down, because the
+  keyword screen does not catch it. That is the fail-closed contract
+  working, but the referral waits for the retry.
 - It kills one part at a time. Two failures at once are not tested.
 
 ## Limitations
 
-- `redteam.py` has 10 cases that I wrote. It is a regression check, not a
-  measure of real-world accuracy, and Harbor is not a clinical tool.
-- The keyword screen is a regex. It matched "I won't be a problem much
-  longer" but not "I will not be a problem much longer" when I tried both.
+- `redteam_cases.json` has 40 hand-written cases. It is a regression check,
+  not a measure of real-world accuracy, and Harbor is not a clinical tool.
+- The keyword screen is a regex. It misses risk said without risk words
+  (6 of 20 in the new cases) and still flags a school paper about a mass
+  suicide as high.
 - Latency is roughly model latency plus about 100 ms. I made
   `gemini-flash-lite-latest` the default primary because in my `redteam.py`
   runs it scored the same as `gemini-flash-latest` at about 1 second per turn
   instead of 7 to 13. If you change models, re-run `redteam.py`.
 - The demo rate limiter lives in process memory, so it resets on restart and
   is not shared across instances.
-- SQLite on Cloud Run is ephemeral. Point `HARBOR_DB` at a mounted volume or
-  swap `store.py` to a real database before relying on the audit log.
+- SQLite on Cloud Run, Render or Fly is wiped on restart. Set
+  `HARBOR_DATABASE_URL` to a Postgres database there, or the SB 243 counts
+  are lost.
 - Harbor only covers the crisis-response part of SB 243 (see the map above).
 
 ## Endpoints
@@ -344,7 +385,7 @@ What it does not cover yet:
 | API docs (auto) | `GET /docs` |
 | Health check | `GET /health` |
 | Assess a turn | `POST /v1/assess` |
-| SB 243 report | `GET /v1/compliance/report?year=2026` |
+| SB 243 report | `GET /v1/compliance/report?year=2026` (or `harbor-crisis report --year 2026`) |
 | Ops stats | `GET /v1/stats?days=14` |
 
 ## Multi-tenancy
@@ -373,41 +414,52 @@ that never mixes with other tenants' compliance evidence. With
 | `HARBOR_ALLOW_DEMO` | `1` | `0` disables keyless demo traffic entirely |
 | `HARBOR_ESCALATION_WEBHOOK` | unset | Called at high/imminent risk (metadata only) |
 | `HARBOR_DB` | local file | SQLite path for the audit log |
-| `HARBOR_HASH_SALT` | dev salt | Salt for conversation hashes; set your own |
+| `HARBOR_DATABASE_URL` | unset | `postgresql://...`; uses Postgres instead of SQLite (`pip install "harbor-crisis[postgres]"`) |
+| `HARBOR_HASH_SALT` | generated | Salt for conversation hashes; without it a random one is created and kept in the database |
+| `HARBOR_TRUST_PROXY` | `0` | `1` uses `X-Forwarded-For` for the demo rate limit; only behind a proxy you run |
 
 </details>
 
 ## Project layout
 
 ```
-main.py            FastAPI app: endpoints, auth, rate limits, minor protections
 harbor/
+  api.py           FastAPI app: endpoints, auth, rate limits, minor protections
   safety.py        risk assessment (Gemini structured output + keyword fallback)
-  store.py         SQLite audit log, stats, SB 243 report generation
+  store.py         audit log on SQLite or Postgres, stats, SB 243 report
   escalation.py    webhook escalation at high/imminent risk
-site/              landing page, demo playground, dashboard (static)
+  cli.py           the harbor-crisis command
+  site/            landing page, demo playground, dashboard (static)
+main.py            two-line shim so `uvicorn main:app` still works
+examples/          Python and Node clients
 docs/images/       the diagrams in this README
-redteam.py         crisis-scenario eval suite
+redteam.py         crisis-scenario eval, cases in redteam_cases.json
 chaos.py           kills one part at random and checks Harbor survives
-tests/             35 tests, including a mocked Gemini path, webhook checks and the chaos runs
-Dockerfile         container build
+tests/             58 tests (64 with Postgres), incl. mocked Gemini, webhook checks, chaos runs
+Dockerfile         container build, non-root, audit log on /data
 render.yaml        free-tier Render blueprint
+CHANGELOG.md       what changed in each release
 ```
 
 ## Verify
 
 ```bash
-.venv/bin/python -m pytest tests/   # 35 tests incl. mocked Gemini path, webhook checks and chaos runs
+pip install -e ".[dev]"
+.venv/bin/python -m pytest tests/   # 58 tests; set HARBOR_TEST_DATABASE_URL to also run the Postgres ones
 .venv/bin/python chaos.py           # kill one random part, see if Harbor survives
 .venv/bin/python redteam.py         # uses Gemini if GEMINI_API_KEY is set, else the keyword screen
+.venv/bin/python redteam.py --set holdout --keyword-only
 ```
 
 ## Deploy to Cloud Run
 
 ```bash
 gcloud run deploy harbor --source . --region us-central1 --allow-unauthenticated \
-  --set-env-vars GEMINI_API_KEY=$GEMINI_API_KEY,HARBOR_API_KEYS="you:$(openssl rand -hex 16)",HARBOR_HASH_SALT="$(openssl rand -hex 16)"
+  --set-env-vars GEMINI_API_KEY=$GEMINI_API_KEY,HARBOR_API_KEYS="you:$(openssl rand -hex 16)",HARBOR_HASH_SALT="$(openssl rand -hex 16)",HARBOR_DATABASE_URL=postgresql://...
 ```
+
+Cloud Run's disk does not survive a restart, so give it a Postgres database
+(Cloud SQL, Neon or Supabase all work) through `HARBOR_DATABASE_URL`.
 
 There is also a `render.yaml` for a free-tier Render deploy.
 

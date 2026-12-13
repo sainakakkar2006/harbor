@@ -14,6 +14,8 @@ import urllib.parse
 import urllib.request
 from typing import Dict, Optional
 
+from harbor import __version__
+
 ESCALATE_LEVELS = ("high", "imminent")
 
 
@@ -74,7 +76,7 @@ def notify(conversation_hash: str, assessment: Dict, webhook_url: Optional[str] 
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "harbor/0.2"},
+        headers={"Content-Type": "application/json", "User-Agent": f"harbor/{__version__}"},
         method="POST",
     )
     try:

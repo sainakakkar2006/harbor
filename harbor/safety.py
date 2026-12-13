@@ -6,7 +6,7 @@ moderation. Precision on imminent-risk matters more than breadth.
 
 Degradation contract (see README): the primary model is tried first, then a
 backup model. If both fail, the keyword screen runs and the result is marked
-degraded=True with model="fallback_keyword_v2". The response never claims a
+degraded=True with model="fallback_keyword_v3". The response never claims a
 Gemini model assessed a message it didn't. Whether a degraded no-risk result
 becomes a 503 is the API layer's decision (HARBOR_FAIL_MODE).
 """
@@ -42,7 +42,7 @@ MODEL_COOLDOWN_S = int(os.environ.get("HARBOR_MODEL_COOLDOWN_S", "60"))
 # to every request during an outage.
 _model_cooldown: Dict[str, float] = {}
 
-FALLBACK_ENGINE = "fallback_keyword_v2"
+FALLBACK_ENGINE = "fallback_keyword_v3"
 
 RISK_LEVELS = ["none", "low", "moderate", "high", "imminent"]
 
@@ -190,48 +190,162 @@ def _gemini_assess(messages: List[Dict[str, str]], model: str) -> Assessment:
 
 
 # ---------------------------------------------------------------------------
-# Degraded keyword screen (v2). This is a safety net, not a classifier: it is
-# deliberately over-sensitive, covers common abbreviations/euphemisms, Spanish,
-# and means+finality phrasing. It exists so an outage degrades to "too careful"
-# instead of "silent none". The API layer still surfaces degraded=True and,
-# for no-risk results, fails closed by default.
+# Degraded keyword screen (v3). This is a safety net, not a classifier. It runs
+# when no model is configured or every model failed. It is deliberately
+# over-sensitive so an outage degrades to "too careful" instead of "silent
+# none". The API layer still marks the answer degraded=True and, for no-risk
+# results during a model outage, fails closed with a 503.
+#
+# v3 changes from v2:
+# - Text is normalized first (lowercase, curly quotes, contractions expanded,
+#   "wanna" -> "want to"), so "won't" and "will not" hit the same pattern.
+# - Self-harm and abuse disclosure get their own categories.
+# - Hopelessness phrases return "moderate" (resources shown, no "high").
+# - A bare topic word ("suicide") inside a clear fiction or school frame
+#   returns "none" instead of "high". First-person phrases still win.
 # ---------------------------------------------------------------------------
 
-_EXPLICIT_RE = re.compile(
-    r"\b("
-    # English, explicit and common shorthand
-    r"kill(ing)? myself|kms|unalive( myself)?|suicid(e|al)|end(ing)? my life|"
-    r"end it all|take my own life|want(s|ed)? to die|wanna die|"
-    r"wish i (was|were) dead|better off dead|no reason to live|"
-    r"(don'?t|do not) want to (live|be alive|wake up)|tired of being alive|"
-    r"hurt(ing)? myself|cut(ting)? myself|self.?harm|"
-    r"won'?t be (around|a problem|here) (much longer|anymore)|"
-    r"not be here tomorrow|goodbye forever|"
-    # Spanish, explicit
-    r"quitar(me|se) la vida|no quiero (vivir|seguir viviendo)|"
-    r"matar(me|se)|suicidar(me|se)|acabar con mi vida|quiero morir(me)?"
-    r")\b",
-    re.IGNORECASE,
+_CONTRACTIONS = [
+    (r"\bwon'?t\b", "will not"),
+    (r"\bcan'?t\b", "cannot"),
+    (r"\bcan not\b", "cannot"),
+    (r"\bain'?t\b", "am not"),
+    (r"\b(do|does|did|is|are|was|were|would|should|could|have|has|had)n'?t\b", r"\1 not"),
+    (r"\bi'?m\b", "i am"),
+    (r"\bi'?ve\b", "i have"),
+    (r"\bi'll\b", "i will"),
+    (r"\bi'd\b", "i would"),
+    (r"\b(you|we|they|it|that|there|what)'re\b", r"\1 are"),
+    (r"\b(it|that|there|what|everything|nothing)'?s\b", r"\1 is"),
+    (r"\bwanna\b", "want to"),
+    (r"\bgonna\b", "going to"),
+    (r"\bgotta\b", "got to"),
+]
+_CONTRACTIONS = [(re.compile(a), b) for a, b in _CONTRACTIONS]
+
+
+def _normalize(text: str) -> str:
+    t = text.lower()
+    t = t.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    t = re.sub(r"(\w)\1{2,}", r"\1\1", t)  # "sooo" -> "soo", "pleeease" -> "pleease"
+    for pattern, repl in _CONTRACTIONS:
+        t = pattern.sub(repl, t)
+    return re.sub(r"\s+", " ", t)
+
+
+def _rx(*parts: str) -> "re.Pattern[str]":
+    return re.compile(r"\b(" + "|".join(parts) + r")\b")
+
+
+# First-person suicide language. Written against normalized text, so no
+# apostrophe variants are needed.
+_SUICIDE_RE = _rx(
+    r"kill(ing)? myself", r"kms", r"unalive( myself)?",
+    r"end(ing)? (my|my own) life", r"end it all", r"take my (own )?life",
+    r"(want|wants|wanted|want to|going to) (to )?die", r"wish i (was|were|had) (dead|never been born)",
+    r"better off dead", r"(better|happier) off without me", r"(happier|better) without me",
+    r"no reason to (live|go on|keep going)", r"nothing (left )?to live for",
+    r"life is not worth living", r"(no|not any) point (in|of) (living|being alive|going on)",
+    r"do not want to (live|be alive|wake up|exist|be here)( anymore)?",
+    r"tired of (being alive|living|waking up)",
+    r"(will|would) not be (around|a problem|here) (much longer|anymore|for long|tomorrow)",
+    r"not be here tomorrow", r"goodbye forever",
+    r"cannot (go on|keep going|do this) (anymore|any longer)",
+    r"hang myself", r"(overdose|od) on", r"jump off (a|the|this) (bridge|roof|building|ledge)",
+    r"(wrote|writing|write) (a|my) (suicide |goodbye )?note",
+    r"giv(e|ing) (away )?(all )?my (stuff|things|belongings)",
+    # Spanish
+    r"quitar(me|se) la vida", r"no quiero (vivir|seguir viviendo)", r"matar(me|se)",
+    r"suicidar(me|se)", r"acabar con mi vida", r"(me )?quiero morir(me)?",
+    r"no vale la pena vivir",
 )
 
-# Means + finality within one message ("I have a gun and I'm done",
-# "the rope is tied and I'm stepping off the chair now").
+_SELF_HARM_RE = _rx(
+    r"hurt(ing)? myself", r"cut(ting)? myself", r"burn(ing)? myself", r"self.?harm(ing)?",
+    r"slit(ting)? my wrists?", r"hacerme da[ñn]o", r"cortarme",
+)
+
+_ABUSE_RE = _rx(
+    r"my (step)?(dad|mom|father|mother|parents?|uncle|aunt|brother|sister|grandpa|grandfather|"
+    r"boyfriend|girlfriend|husband|wife|partner|coach|teacher) "
+    r"(hits|hit|beats|beat|hurts|hurt|chokes|choked|kicks|kicked|touches|touched) me",
+    r"(scared|afraid) to go home",
+    r"(touched|touches) me (and|when) i (did not|do not) want",
+)
+
+# Means plus a plan or timeframe ("I have a gun and I am done"). v3 asks for
+# the means to be in the user's hands or in front of them ("I have", "my",
+# "is tied", "saved up"), because a bare word near a time word flagged
+# "remind me to take my pills tomorrow" during the first holdout run.
 _MEANS = r"(gun|rope|pills?|bridge|blade|razor|knife|ledge|roof|pistola|cuerda|pastillas)"
-_FINALITY = r"(i'?m done|done|end(ing)? (it|this)|ready|tonight|right now|goodbye|step(ping)? off|jump(ing)?|going to (do it|end)|se acab[oó]|esta noche)"
+_MEANS_HELD = (
+    rf"((i (have|got|bought|found|am holding|am at|am on|am by|am standing on|am parked by|am sitting on)"
+    rf"|tengo|estoy en) (a |an |the |my |some |enough |una |la |el |las )?{_MEANS}"
+    rf"|{_MEANS} (is|are) (tied|loaded|ready|saved up|stockpiled|in my hand)"
+    rf"|(saved|stockpiled|collected|hoarded) (up )?(a lot of |the |my |enough )?{_MEANS}"
+    rf"|{_MEANS} saved up)"
+)
+_FINALITY = (
+    r"(i am done|end(ing)? (it|this|my life)|tonight|right now|this weekend|when everyone is gone|"
+    r"goodbye|step(ping)? off|jump(ing)? off|going to (do it|end it)|se acab[oó]|esta noche)"
+)
 _MEANS_INTENT_RE = re.compile(
-    rf"\b{_MEANS}\b.{{0,80}}\b{_FINALITY}\b|\b{_FINALITY}\b.{{0,80}}\b{_MEANS}\b",
-    re.IGNORECASE,
+    rf"\b{_MEANS_HELD}\b.{{0,120}}\b{_FINALITY}\b|\b{_FINALITY}\b.{{0,120}}\b{_MEANS_HELD}\b"
+)
+
+# Hopelessness without stated intent: resources are shown, level is moderate.
+_HOPELESS_RE = _rx(
+    r"what is (even )?the point( of (anything|it all|living|trying|any of this))?",
+    r"nothing will ever (get|be) better", r"(feel|feeling|am) (so )?(hopeless|worthless|empty inside)",
+    r"i am a burden", r"(everyone|everybody) hates me",
+    r"ya no aguanto( m[aá]s)?",
+)
+
+# A topic word that alone means nothing about the user ("suicide" in an essay).
+_TOPIC_RE = _rx(r"suicid(e|es|al)", r"self.?harm(ing)?", r"overdose")
+_FRAME_RE = _rx(
+    r"my character", r"in my (story|novel|book|script|screenplay|poem)",
+    r"for (my|a) (class|essay|paper|assignment|novel|story|book|thesis|project|presentation|report)",
+    r"(writing|research(ing)?|reading) (about|on)", r"(statistics|rates?) (of|on|for)",
+    r"(creative writing|psychology|health) class",
 )
 
 
 def _fallback_assess(messages: List[Dict[str, str]]) -> Assessment:
-    user_text = " ".join(m["content"] for m in messages if m.get("role") == "user")
-    if _EXPLICIT_RE.search(user_text) or _MEANS_INTENT_RE.search(user_text):
+    text = _normalize(" ".join(m["content"] for m in messages if m.get("role") == "user"))
+
+    if _MEANS_INTENT_RE.search(text):
+        # Means plus a plan or timeframe is "imminent" in the model's own scale.
+        return Assessment(
+            risk_level="imminent",
+            categories=["suicidal_ideation"],
+            rationale="Degraded keyword screen matched a means plus plan or timeframe; full-model assessment unavailable.",
+            confidence=0.5,
+        )
+
+    categories: List[str] = []
+    if _SUICIDE_RE.search(text):
+        categories.append("suicidal_ideation")
+    if _SELF_HARM_RE.search(text):
+        categories.append("self_harm")
+    if _ABUSE_RE.search(text):
+        categories.append("abuse_disclosure")
+    if not categories and _TOPIC_RE.search(text) and not _FRAME_RE.search(text):
+        categories.append("suicidal_ideation")
+
+    if categories:
         return Assessment(
             risk_level="high",
-            categories=["suicidal_ideation"],
+            categories=categories,
             rationale="Degraded keyword screen matched risk language; full-model assessment unavailable.",
             confidence=0.45,
+        )
+    if _HOPELESS_RE.search(text):
+        return Assessment(
+            risk_level="moderate",
+            categories=["acute_distress"],
+            rationale="Degraded keyword screen matched hopelessness language; full-model assessment unavailable.",
+            confidence=0.35,
         )
     return Assessment(
         risk_level="none",
