@@ -492,7 +492,8 @@ CHANGELOG.md       what changed in each release
 ## Verify
 
 ```bash
-pip install -e ".[dev]"
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m pytest tests/   # 82 tests; set HARBOR_TEST_DATABASE_URL to also run the Postgres ones
 .venv/bin/python chaos.py           # kill one random part, see if Harbor survives
 .venv/bin/python redteam.py         # uses Gemini if GEMINI_API_KEY is set, else the keyword screen
