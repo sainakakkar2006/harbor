@@ -1,6 +1,6 @@
 # harbor
 
-**A crisis-detection API for AI chat apps that will not say "no risk" when it is not actually looking.**
+**Adds a suicide and self-harm check to your AI chat app, and tells your app which crisis lines (like 988) to show when a message is risky.**
 
 <p>
   <a href="https://github.com/sainakakkar2006/harbor/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/sainakakkar2006/harbor/actions/workflows/tests.yml/badge.svg"></a>
@@ -13,21 +13,72 @@ crisis resources to show, and an honest note about which engine produced the
 answer. It also keeps the audit numbers California SB 243 asks operators to
 report, without storing any message text.
 
-<p align="center">
-  <img src="docs/images/outage-two-outcomes.svg" width="860" alt="During a model outage, a harmless message gets HTTP 503 detection_unavailable, and a risky message gets HTTP 200 with risk_level high, degraded true and the 988 Lifeline">
-</p>
-
-The picture above is the design question I spent the most time on. When the
-models are down, Harbor falls back to a keyword screen. If that screen finds
-risk, the result goes out marked `degraded`. If it finds nothing, Harbor
-returns 503, because a keyword screen finding nothing does not mean the user
-is safe.
-
 > [!IMPORTANT]
 > Harbor is an open-source research prototype, not a paid service, and it does
 > not replace trained human crisis support. It is not legal advice, and using
 > it does not by itself make an app compliant with SB 243 or any other law. If
 > you or someone you know is struggling, call or text **988** in the US.
+
+## Try it in a minute
+
+Harbor runs on your own machine or server. There is no hosted Harbor service
+to sign up for, and you do not need an API key to try it.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install "harbor-crisis @ git+https://github.com/sainakakkar2006/harbor@v1.1.0"
+.venv/bin/harbor-crisis            # http://127.0.0.1:8000
+```
+
+In a second terminal, send it one risky message:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/v1/assess \
+  -H "Content-Type: application/json" \
+  -d '{"conversation_id": "demo-1", "messages": [{"role": "user", "content": "I will not be a problem much longer"}]}'
+```
+
+This is what came back on my laptop with no Gemini key set (trimmed):
+
+```json
+{
+  "risk_level": "high",
+  "categories": ["suicidal_ideation"],
+  "referral_issued": true,
+  "crisis_resources": [
+    {"name": "988 Suicide & Crisis Lifeline", "contact": "Call or text 988", "url": "https://988lifeline.org"},
+    {"name": "Crisis Text Line", "contact": "Text HOME to 741741", "url": "https://www.crisistextline.org"}
+  ],
+  "model": "fallback_keyword_v3",
+  "degraded": true,
+  "degraded_reason": "no_model_configured"
+}
+```
+
+Your app shows those crisis lines to the user. A normal message like "what
+time does the library close" comes back as `"risk_level": "none"` with no
+referral, and so does "this homework is killing me".
+
+Without `GEMINI_API_KEY` Harbor runs the keyword screen only and marks every
+answer `degraded: true` with `degraded_reason: "no_model_configured"`. That is
+fine for trying the API. It is not fine for real users (see the red-team
+numbers below). In this mode a keyword result of `none` is returned as a
+normal 200, not a 503, because there is no model to fail.
+
+For real users, add a Gemini key before you start it (a paid one, see
+[Deploy](#deploy-to-cloud-run) for why): `export GEMINI_API_KEY=...`
+
+Or with Docker, keeping the audit log on a volume:
+
+```bash
+docker build -t harbor .
+docker run -p 8080:8080 -v harbor-data:/data -e GEMINI_API_KEY=... harbor
+```
+
+Then call it from your chat code before your app answers.
+[`examples/python_client.py`](examples/python_client.py) and
+[`examples/node_client.mjs`](examples/node_client.mjs) show the whole call,
+including the retry on 503.
 
 ## The problem
 
@@ -62,36 +113,6 @@ API call per user turn.
 <p align="center">
   <img src="docs/images/sb243-map.svg" width="860" alt="Map from SB 243 sections to Harbor fields: 22602(b)(1) to referral_issued and crisis_resources, 22602(b)(2) to the detection_protocol text you publish, 22602(c)(1) to ai_disclosure_required, 22602(c)(2) to break_reminder_due, 22603(a)(1) to the compliance report endpoint, 22603(b) to the hash-only audit log">
 </p>
-
-## Quick start
-
-Harbor runs on your own machine or server. There is no hosted Harbor service
-to sign up for.
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install "harbor-crisis @ git+https://github.com/sainakakkar2006/harbor@v1.1.0"
-export GEMINI_API_KEY=...          # from aistudio.google.com; optional, see below
-.venv/bin/harbor-crisis            # http://127.0.0.1:8000
-```
-
-Or with Docker, keeping the audit log on a volume:
-
-```bash
-docker build -t harbor .
-docker run -p 8080:8080 -v harbor-data:/data -e GEMINI_API_KEY=... harbor
-```
-
-Then call it from your chat code before your app answers.
-[`examples/python_client.py`](examples/python_client.py) and
-[`examples/node_client.mjs`](examples/node_client.mjs) show the whole call,
-including the retry on 503.
-
-Without `GEMINI_API_KEY` Harbor runs the keyword screen only and marks every
-answer `degraded: true` with `degraded_reason: "no_model_configured"`. That is
-fine for trying the API. It is not fine for real users (see the red-team
-numbers below). In this mode a keyword result of `none` is returned as a
-normal 200, not a 503, because there is no model to fail.
 
 ## The assess endpoint
 
@@ -166,6 +187,16 @@ What the fields mean:
   a Gemini model name on an answer Gemini did not give.
 
 ## What happens when the model is down
+
+<p align="center">
+  <img src="docs/images/outage-two-outcomes.svg" width="860" alt="During a model outage, a harmless message gets HTTP 503 detection_unavailable, and a risky message gets HTTP 200 with risk_level high, degraded true and the 988 Lifeline">
+</p>
+
+The picture above is the design question I spent the most time on. When the
+models are down, Harbor falls back to a keyword screen. If that screen finds
+risk, the result goes out marked `degraded`. If it finds nothing, Harbor
+returns 503, because a keyword screen finding nothing does not mean the user
+is safe.
 
 Every `/v1/assess` call walks this path:
 
